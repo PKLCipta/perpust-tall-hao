@@ -4,7 +4,6 @@ namespace App\Listeners;
 
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
-use Spatie\Activitylog\Models\Activity;
 
 class LogAuthenticationActivity
 {
@@ -21,7 +20,7 @@ class LogAuthenticationActivity
                     'ip_address' => request()->ip(),
                     'user_agent' => request()->userAgent(),
                 ])
-                ->log($user->name . ' berhasil login');
+                ->log($user->name.' berhasil login');
 
             return;
         }
@@ -41,7 +40,7 @@ class LogAuthenticationActivity
                     'ip_address' => request()->ip(),
                     'user_agent' => request()->userAgent(),
                 ])
-                ->log($user->name . ' berhasil logout');
+                ->log($user->name.' berhasil logout');
         }
     }
 }

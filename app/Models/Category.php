@@ -41,8 +41,8 @@ class Category extends Model
             default => 'mengubah',
         };
 
-        $activity->description = $role . ' ' . $action .
-            ' kategori "' . $this->name . '"';
+        $activity->description = $role.' '.$action.
+            ' kategori "'.$this->name.'"';
     }
 
     public function books(): HasMany

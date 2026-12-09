@@ -12,28 +12,28 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('loans', function (Blueprint $table) {
-        $table->id();
+            $table->id();
 
-        $table->foreignId('user_id')
-            ->constrained('users')
-            ->restrictOnDelete();
+            $table->foreignId('user_id')
+                ->constrained('users')
+                ->restrictOnDelete();
 
-        $table->foreignId('book_id')
-            ->constrained('books')
-            ->restrictOnDelete();
+            $table->foreignId('book_id')
+                ->constrained('books')
+                ->restrictOnDelete();
 
-        $table->unsignedInteger('quantity')->default(1);
+            $table->unsignedInteger('quantity')->default(1);
 
-        $table->date('loan_date');
-        $table->date('due_date')->nullable();
-        $table->date('return_date')->nullable();
+            $table->date('loan_date');
+            $table->date('due_date')->nullable();
+            $table->date('return_date')->nullable();
 
-        $table->string('status', 30)->default('pending');
+            $table->string('status', 30)->default('pending');
 
-        $table->text('notes')->nullable();
+            $table->text('notes')->nullable();
 
-        $table->timestamps();
-    });
+            $table->timestamps();
+        });
     }
 
     /**

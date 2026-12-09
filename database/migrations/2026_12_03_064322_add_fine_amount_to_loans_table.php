@@ -11,11 +11,11 @@ return new class extends Migration
      */
     public function up(): void
     {
-      Schema::table('loans', function (Blueprint $table) {
-        $table->unsignedBigInteger('fine_amount')
-            ->default(0)
-            ->after('status');
-       });
+        Schema::table('loans', function (Blueprint $table) {
+            $table->unsignedBigInteger('fine_amount')
+                ->default(0)
+                ->after('status');
+        });
     }
 
     /**

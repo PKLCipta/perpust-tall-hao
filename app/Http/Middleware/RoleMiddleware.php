@@ -16,12 +16,12 @@ class RoleMiddleware
         $user = $request->user();
 
         // Pastikan pengguna sudah login
-        if (!$user) {
+        if (! $user) {
             abort(403);
         }
 
         // Periksa apakah role pengguna diizinkan
-        if (!in_array($user->role, $roles, true)) {
+        if (! in_array($user->role, $roles, true)) {
             abort(403, 'Anda tidak memiliki akses ke halaman ini.');
         }
 

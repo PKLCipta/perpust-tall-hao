@@ -47,8 +47,8 @@ class Book extends Model
             default => 'mengubah',
         };
 
-        $activity->description = $role . ' ' . $action .
-            ' buku "' . $this->title . '"';
+        $activity->description = $role.' '.$action.
+            ' buku "'.$this->title.'"';
     }
 
     public function category(): BelongsTo

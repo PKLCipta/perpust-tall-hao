@@ -46,7 +46,7 @@ Route::middleware(['auth', 'verified', 'role:admin'])
         Route::livewire('/loans', 'admin.loans.index')
             ->name('loans.index');
         Route::livewire('/activity-logs', 'admin.activity-logs.index')
-        ->name('activity-logs.index');
+            ->name('activity-logs.index');
     });
 
 // PETUGAS
@@ -76,7 +76,6 @@ Route::middleware(['auth', 'verified', 'role:peminjam'])
         Route::livewire('/loans', 'peminjam.loans.index')
             ->name('loans.index');
 
-       
     });
 
 require __DIR__.'/settings.php';

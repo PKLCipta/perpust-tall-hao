@@ -12,11 +12,13 @@ use Spatie\Activitylog\Traits\LogsActivity;
 
 class User extends Authenticatable
 {
-    use HasFactory, Notifiable, LogsActivity;
+    use HasFactory, LogsActivity, Notifiable;
 
     // Konstanta role
     public const ROLE_ADMIN = 'admin';
+
     public const ROLE_PETUGAS = 'petugas';
+
     public const ROLE_PEMINJAM = 'peminjam';
 
     protected $fillable = [
@@ -56,8 +58,8 @@ class User extends Authenticatable
             default => 'mengubah',
         };
 
-        $activity->description = $role . ' ' . $action .
-            ' pengguna "' . $this->name . '"';
+        $activity->description = $role.' '.$action.
+            ' pengguna "'.$this->name.'"';
     }
 
     protected function casts(): array
