@@ -277,7 +277,6 @@ new class extends Component
         $this->showDeleteModal = true;
     }
 
-    // DELETE BOOK
     public function delete(): void
     {
         if (! $this->selectedBookId) {

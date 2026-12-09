@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -12,7 +13,11 @@ use Spatie\Activitylog\Traits\LogsActivity;
 
 class User extends Authenticatable
 {
-    use HasFactory, LogsActivity, Notifiable;
+    /** @use HasFactory<UserFactory> */
+    use HasFactory;
+
+    use LogsActivity;
+    use Notifiable;
 
     // Konstanta role
     public const ROLE_ADMIN = 'admin';
@@ -58,8 +63,7 @@ class User extends Authenticatable
             default => 'mengubah',
         };
 
-        $activity->description = $role.' '.$action.
-            ' pengguna "'.$this->name.'"';
+        $activity->description = $role.' '.$action.' pengguna "'.$this->name.'"';
     }
 
     protected function casts(): array
@@ -95,6 +99,9 @@ class User extends Authenticatable
             ->implode('');
     }
 
+    /**
+     * @return HasMany<Loan, $this>
+     */
     public function loans(): HasMany
     {
         return $this->hasMany(Loan::class);

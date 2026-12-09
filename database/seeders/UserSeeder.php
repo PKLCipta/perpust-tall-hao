@@ -9,8 +9,8 @@ class UserSeeder extends Seeder
 {
     public function run(): void
     {
-        $adminPassword = env('ADMIN_PASSWORD');
-        $petugasPassword = env('PETUGAS_PASSWORD');
+        $adminPassword = config('ADMIN_PASSWORD');
+        $petugasPassword = config('PETUGAS_PASSWORD');
 
         if ($adminPassword) {
             User::updateOrCreate(

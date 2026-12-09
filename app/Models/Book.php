@@ -47,20 +47,20 @@ class Book extends Model
             default => 'mengubah',
         };
 
-        $activity->description = $role.' '.$action.
-            ' buku "'.$this->title.'"';
+        $activity->description = $role.' '.$action.' buku "'.$this->title.'"';
     }
 
+    /**
+     * @return BelongsTo<Category, $this>
+     */
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
     }
 
-    public function books(): HasMany
-    {
-        return $this->hasMany(Book::class);
-    }
-
+    /**
+     * @return HasMany<Loan, $this>
+     */
     public function loans(): HasMany
     {
         return $this->hasMany(Loan::class);

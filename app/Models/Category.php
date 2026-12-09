@@ -45,6 +45,9 @@ class Category extends Model
             ' kategori "'.$this->name.'"';
     }
 
+    /**
+     * @return HasMany<Book, $this>
+     */
     public function books(): HasMany
     {
         return $this->hasMany(Book::class);

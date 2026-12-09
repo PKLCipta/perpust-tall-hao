@@ -2,6 +2,7 @@
 
 namespace App\Listeners;
 
+use App\Models\User;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 
@@ -11,6 +12,10 @@ class LogAuthenticationActivity
     {
         if ($event instanceof Login) {
             $user = $event->user;
+
+            if (! ($user instanceof User)) {
+                return;
+            }
 
             activity('authentication')
                 ->causedBy($user)
@@ -28,7 +33,7 @@ class LogAuthenticationActivity
         if ($event instanceof Logout) {
             $user = $event->user;
 
-            if (! $user) {
+            if (! ($user instanceof User)) {
                 return;
             }
 
