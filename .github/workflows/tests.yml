@@ -34,6 +34,19 @@ jobs:
       - name: Setup Application
         run: composer setup
 
+      - name: Check TCPDF Font Files
+        run: |
+          echo "=== Working Directory ==="
+          pwd
+
+          echo "=== Font Directories ==="
+          ls -ld vendor/tecnickcom/tc-lib-pdf-font/fonts || true
+          ls -ld vendor/tecnickcom/tc-lib-pdf-font/target/fonts || true
+          ls -ld vendor/tecnickcom/tc-lib-pdf-font/target/fonts/core || true
+
+          echo "=== Helvetica Font ==="
+          ls -l vendor/tecnickcom/tc-lib-pdf-font/target/fonts/core/helvetica.json || true
+
       - name: Show PHP Environment
         run: |
           php -v
