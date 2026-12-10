@@ -248,7 +248,7 @@ new class extends Component
     {{-- Katalog Buku --}}
     <div
         class="grid gap-5"
-        style="grid-template-columns:repeat(auto-fill, minmax(240px, 1fr));"
+        style="grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:1.25rem;"
     >
 
         @forelse ($books as $book)
