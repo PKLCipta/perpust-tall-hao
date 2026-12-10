@@ -34,6 +34,9 @@ jobs:
       - name: Setup Application
         run: composer setup
 
+      - name: Build TCPDF Fonts
+        run: php vendor/tecnickcom/tc-lib-pdf-font/util/build_fonts.php
+
       - name: Check TCPDF Font Files
         run: |
           echo "=== Working Directory ==="
