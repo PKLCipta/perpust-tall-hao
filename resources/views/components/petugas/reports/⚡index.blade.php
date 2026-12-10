@@ -1,338 +1,197 @@
-
 <?php
 
 use App\Models\Loan;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 use Livewire\Component;
 use Livewire\WithPagination;
-use Illuminate\Support\Facades\Log;
-use Throwable;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 new class extends Component
 {
     use WithPagination;
 
     public string $search = '';
+
     public string $statusFilter = '';
+
     public string $startDate = '';
+
     public string $endDate = '';
 
-    public function updatedSearch(): void
+    /**
+     * Reset halaman setiap kali filter berubah.
+     */
+    public function updated(string $property): void
     {
-        $this->resetPage();
-    }
-
-    public function updatedStatusFilter(): void
-    {
-        $this->resetPage();
-    }
-
-    public function updatedStartDate(): void
-    {
-        $this->resetPage();
-    }
-
-    public function updatedEndDate(): void
-    {
-        $this->resetPage();
+        if (in_array($property, ['search', 'statusFilter', 'startDate', 'endDate'], true)) {
+            $this->resetPage();
+        }
     }
 
     public function resetFilters(): void
     {
-        $this->reset([
-            'search',
-            'statusFilter',
-            'startDate',
-            'endDate',
-        ]);
-
+        $this->reset(['search', 'statusFilter', 'startDate', 'endDate']);
         $this->resetPage();
     }
 
     /**
-     * Query utama untuk tabel, statistik, PDF, dan Excel.
+     * Daftar status beserta label dan warna badge (satu sumber untuk semua tampilan).
+     *
+     * @return array<string, array{label: string, color: string}>
      */
-    private function filteredLoansQuery(bool $includeStatus = true)
+    private function statusMap(): array
     {
-        return Loan::query()
-            ->with(['user', 'book'])
-            ->when($this->search !== '', function ($query) {
-                $query->where(function ($q) {
-                    $q->whereHas('user', function ($userQuery) {
-                        $userQuery->where('name', 'like', '%' . $this->search . '%')
-                            ->orWhere('email', 'like', '%' . $this->search . '%');
-                    })->orWhereHas('book', function ($bookQuery) {
-                        $bookQuery->where('title', 'like', '%' . $this->search . '%');
-                    });
-                });
-            })
-            ->when($this->startDate !== '', function ($query) {
-                $query->whereDate('loan_date', '>=', $this->startDate);
-            })
-            ->when($this->endDate !== '', function ($query) {
-                $query->whereDate('loan_date', '<=', $this->endDate);
-            })
-            ->when($includeStatus && $this->statusFilter !== '', function ($query) {
-                $query->where('status', $this->statusFilter);
-            });
+        return [
+            'pending' => ['label' => __('messages.waiting_approval'), 'color' => 'amber'],
+            'approved' => ['label' => __('messages.currently_borrowed'), 'color' => 'green'],
+            'rejected' => ['label' => __('messages.rejected'), 'color' => 'red'],
+            'return_requested' => ['label' => __('messages.waiting_verification'), 'color' => 'amber'],
+            'returned' => ['label' => __('messages.already_returned'), 'color' => 'blue'],
+            'cancelled' => ['label' => __('messages.cancelled'), 'color' => 'zinc'],
+        ];
+    }
+
+    private function statusLabel(?string $status): string
+    {
+        return $this->statusMap()[$status]['label'] ?? __('messages.unknown');
     }
 
     /**
-     * Label status sesuai bahasa aktif.
+     * Query dasar (tanpa eager loading) untuk tabel, statistik, PDF, dan Excel.
+     *
+     * @return Builder<Loan>
      */
-    private function statusLabel(string $status): string
+    private function filteredLoansQuery(bool $includeStatus = true): Builder
     {
-        return match ($status) {
-            'pending' => __('messages.waiting_approval'),
-            'approved' => __('messages.currently_borrowed'),
-            'rejected' => __('messages.rejected'),
-            'return_requested' => __('messages.waiting_verification'),
-            'returned' => __('messages.already_returned'),
-            'cancelled' => __('messages.cancelled'),
-            default => __('messages.unknown'),
-        };
+        $search = trim($this->search);
+
+        // Jika rentang tanggal terbalik, tukar agar hasil tetap masuk akal.
+        $start = $this->startDate;
+        $end = $this->endDate;
+
+        if ($start !== '' && $end !== '' && $start > $end) {
+            [$start, $end] = [$end, $start];
+        }
+
+        return Loan::query()
+            ->when($search !== '', function (Builder $query) use ($search) {
+                $query->where(function (Builder $q) use ($search) {
+                    $q->whereHas('user', function (Builder $userQuery) use ($search) {
+                        $userQuery->where('name', 'like', "%{$search}%")
+                            ->orWhere('email', 'like', "%{$search}%");
+                    })->orWhereHas('book', function (Builder $bookQuery) use ($search) {
+                        $bookQuery->where('title', 'like', "%{$search}%");
+                    });
+                });
+            })
+            ->when($start !== '', fn (Builder $query) => $query->whereDate('loan_date', '>=', $start))
+            ->when($end !== '', fn (Builder $query) => $query->whereDate('loan_date', '<=', $end))
+            ->when(
+                $includeStatus && array_key_exists($this->statusFilter, $this->statusMap()),
+                fn (Builder $query) => $query->where('status', $this->statusFilter)
+            );
+    }
+
+    /**
+     * Data lengkap untuk export (PDF & Excel).
+     *
+     * @return Collection<int, Loan>
+     */
+    private function loansForExport(): Collection
+    {
+        return $this->filteredLoansQuery()
+            ->with(['user', 'book'])
+            ->latest('loan_date')
+            ->get();
     }
 
     /**
      * Export PDF menggunakan TCPDF.
+     * Pastikan paket terpasang: composer require tecnickcom/tcpdf
      */
     public function exportPdf()
-{
-    $tempFile = null;
+    {
+        try {
+            $loans = $this->loansForExport();
+            $filename = 'loan-report-'.now()->format('Ymd-His').'.pdf';
 
-    try {
-        $loans = $this->filteredLoansQuery()
-            ->latest('loan_date')
-            ->get();
+            $pdf = new \TCPDF('L', 'mm', 'A4', true, 'UTF-8', false);
+            $pdf->SetCreator(config('app.name'));
+            $pdf->SetTitle(__('messages.library_loan_report'));
+            $pdf->setPrintHeader(false);
+            $pdf->setPrintFooter(false);
+            $pdf->SetMargins(10, 10, 10);
+            $pdf->SetAutoPageBreak(true, 10);
+            $pdf->AddPage();
+            $pdf->SetFont('dejavusans', '', 8);
+            $pdf->writeHTML($this->buildPdfHtml($loans), true, false, true, false, '');
 
-        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+            $content = $pdf->Output($filename, 'S');
 
-        $sheet = $spreadsheet->getActiveSheet();
-
-        $sheet->setTitle(__('messages.loan_report'));
-
-        // Judul laporan.
-        $sheet->mergeCells('A1:I1');
-
-        $sheet->setCellValue(
-            'A1',
-            __('messages.library_loan_report')
-        );
-
-        $sheet->getStyle('A1:I1')->applyFromArray([
-            'font' => [
-                'bold' => true,
-                'size' => 16,
-            ],
-            'alignment' => [
-                'horizontal' =>
-                    \PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER,
-                'vertical' =>
-                    \PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER,
-            ],
-        ]);
-
-        $sheet->getRowDimension(1)->setRowHeight(30);
-
-        // Informasi laporan.
-        $sheet->mergeCells('A2:I2');
-
-        $sheet->setCellValue(
-            'A2',
-            __('messages.printed_at') . ': ' . now()->format('d/m/Y H:i')
-        );
-
-        $sheet->getStyle('A2:I2')->getAlignment()
-            ->setHorizontal(
-                \PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER
+            return response()->streamDownload(
+                function () use ($content) {
+                    echo $content;
+                },
+                $filename,
+                ['Content-Type' => 'application/pdf']
             );
+        } catch (\Throwable $e) {
+            $this->logExportError('PDF', $e);
 
-        // Header tabel.
-        $headers = [
-            __('messages.number'),
-            __('messages.borrower'),
-            __('messages.book_title'),
-            __('messages.quantity'),
-            __('messages.loan_date'),
-            __('messages.due_date'),
-            __('messages.return_date'),
-            __('messages.status_label'),
-            __('messages.fine'),
-        ];
+            session()->flash('error', __('messages.loan_export_failed'));
 
-        $sheet->fromArray($headers, null, 'A4');
-
-        $sheet->getStyle('A4:I4')->applyFromArray([
-            'font' => [
-                'bold' => true,
-                'color' => ['rgb' => 'FFFFFF'],
-            ],
-            'fill' => [
-                'fillType' =>
-                    \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID,
-                'startColor' => ['rgb' => '2563EB'],
-            ],
-            'alignment' => [
-                'horizontal' =>
-                    \PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER,
-                'vertical' =>
-                    \PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER,
-            ],
-        ]);
-
-        // Isi data.
-        $row = 5;
-
-        foreach ($loans as $index => $loan) {
-            $sheet->fromArray([
-                $index + 1,
-                $loan->user?->name ?? '-',
-                $loan->book?->title ?? '-',
-                (int) $loan->quantity,
-                $loan->loan_date?->format('d/m/Y') ?? '-',
-                $loan->due_date?->format('d/m/Y') ?? '-',
-                $loan->return_date?->format('d/m/Y') ?? '-',
-                $this->statusLabel((string) $loan->status),
-                (int) ($loan->fine_amount ?? 0),
-            ], null, 'A' . $row);
-
-            $row++;
+            return null;
         }
-
-        if ($loans->isEmpty()) {
-            $sheet->setCellValue('A5', __('messages.no_loan_data'));
-            $sheet->mergeCells('A5:I5');
-        }
-
-        $lastRow = max(4, $row - 1);
-
-        $sheet->getStyle('A4:I' . $lastRow)->applyFromArray([
-            'borders' => [
-                'allBorders' => [
-                    'borderStyle' =>
-                        \PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN,
-                    'color' => ['rgb' => 'D1D5DB'],
-                ],
-            ],
-        ]);
-
-        if ($loans->isNotEmpty()) {
-            $sheet->getStyle('I5:I' . $lastRow)
-                ->getNumberFormat()
-                ->setFormatCode('"Rp" #,##0');
-
-            $sheet->getStyle('A5:A' . $lastRow)
-                ->getAlignment()
-                ->setHorizontal(
-                    \PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER
-                );
-
-            $sheet->getStyle('D5:D' . $lastRow)
-                ->getAlignment()
-                ->setHorizontal(
-                    \PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER
-                );
-        }
-        foreach (range('A', 'I') as $column) {
-            $sheet->getColumnDimension($column)->setAutoSize(true);
-        }
-
-        $sheet->freezePane('A5');
-
-        if ($loans->isNotEmpty()) {
-            $sheet->setAutoFilter('A4:I' . $lastRow);
-        }
-
-        $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
-        $filename = 'loan-report-' . now()->format('Ymd-His') . '.xlsx';
-        $tempFile = tempnam(sys_get_temp_dir(), 'loan-report-');
-
-        if ($tempFile === false) {
-            throw new \RuntimeException('Gagal membuat file sementara.');
-        }
-
-        $writer->save($tempFile);
-
-        $spreadsheet->disconnectWorksheets();
-
-        return response()->download(
-            $tempFile,
-            $filename,
-            [
-                'Content-Type' =>
-                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            ]
-        )->deleteFileAfterSend(true);
-
-    } catch (\Throwable $e) {
-        if ($tempFile && file_exists($tempFile)) {
-            @unlink($tempFile);
-        }
-
-        Log::error('Gagal mengekspor laporan peminjaman ke Excel.', [
-            'user_id' => auth()->id(),
-            'message' => $e->getMessage(),
-            'file' => $e->getFile(),
-            'line' => $e->getLine(),
-        ]);
-
-        session()->flash('error', __('messages.loan_export_failed'));
-
-        return null;
     }
-}
 
     /**
      * Export Excel menggunakan PhpSpreadsheet.
      */
     public function exportExcel()
     {
-        $loans = $this->filteredLoansQuery()
-            ->latest('loan_date')
-            ->get();
+        try {
+            $spreadsheet = $this->buildSpreadsheet($this->loansForExport());
+            $writer = new Xlsx($spreadsheet);
+            $filename = 'loan-report-'.now()->format('Ymd-His').'.xlsx';
 
-        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
-
-        $sheet = $spreadsheet->getActiveSheet();
-
-        $sheet->setTitle(__('messages.loan_report'));
-
-        // Judul laporan.
-        $sheet->mergeCells('A1:I1');
-
-        $sheet->setCellValue(
-            'A1',
-            __('messages.library_loan_report')
-        );
-
-        $sheet->getStyle('A1:I1')->applyFromArray([
-            'font' => [
-                'bold' => true,
-                'size' => 16,
-            ],
-            'alignment' => [
-                'horizontal' =>
-                    \PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER,
-                'vertical' =>
-                    \PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER,
-            ],
-        ]);
-
-        $sheet->getRowDimension(1)->setRowHeight(30);
-
-        // Informasi laporan.
-        $sheet->mergeCells('A2:I2');
-
-        $sheet->setCellValue(
-            'A2',
-            __('messages.printed_at') . ': ' . now()->format('d/m/Y H:i')
-        );
-
-        $sheet->getStyle('A2:I2')->getAlignment()
-            ->setHorizontal(
-                \PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER
+            return response()->streamDownload(
+                function () use ($writer, $spreadsheet) {
+                    $writer->save('php://output');
+                    $spreadsheet->disconnectWorksheets();
+                },
+                $filename,
+                ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
             );
+        } catch (\Throwable $e) {
+            $this->logExportError('Excel', $e);
 
-        // Header tabel.
+            session()->flash('error', __('messages.loan_export_failed'));
+
+            return null;
+        }
+    }
+
+    private function logExportError(string $type, \Throwable $e): void
+    {
+        Log::error("Gagal mengekspor laporan peminjaman ke {$type}.", [
+            'user_id' => auth()->id(),
+            'message' => $e->getMessage(),
+            'file' => $e->getFile(),
+            'line' => $e->getLine(),
+        ]);
+    }
+
+    /**
+     * @param  Collection<int, Loan>  $loans
+     */
+    private function buildPdfHtml(Collection $loans): string
+    {
         $headers = [
             __('messages.number'),
             __('messages.borrower'),
@@ -345,23 +204,85 @@ new class extends Component
             __('messages.fine'),
         ];
 
-        $sheet->fromArray($headers, null, 'A4');
+        $html = '<h2 style="text-align:center;">'.e(__('messages.library_loan_report')).'</h2>';
+        $html .= '<p style="text-align:center;">'.e(__('messages.printed_at').': '.now()->format('d/m/Y H:i')).'</p>';
+        $html .= '<table border="1" cellpadding="4" cellspacing="0"><thead><tr style="background-color:#2563EB;color:#FFFFFF;font-weight:bold;text-align:center;">';
+
+        foreach ($headers as $header) {
+            $html .= '<th>'.e($header).'</th>';
+        }
+
+        $html .= '</tr></thead><tbody>';
+
+        if ($loans->isEmpty()) {
+            $html .= '<tr><td colspan="9" style="text-align:center;">'.e(__('messages.no_loan_data')).'</td></tr>';
+        }
+
+        foreach ($loans as $index => $loan) {
+            $html .= '<tr nobr="true">'
+                .'<td style="text-align:center;">'.($index + 1).'</td>'
+                .'<td>'.e($loan->user?->name ?? '-').'</td>'
+                .'<td>'.e($loan->book?->title ?? '-').'</td>'
+                .'<td style="text-align:center;">'.(int) $loan->quantity.'</td>'
+                .'<td>'.e($loan->loan_date?->format('d/m/Y') ?? '-').'</td>'
+                .'<td>'.e($loan->due_date?->format('d/m/Y') ?? '-').'</td>'
+                .'<td>'.e($loan->return_date?->format('d/m/Y') ?? '-').'</td>'
+                .'<td>'.e($this->statusLabel($loan->status)).'</td>'
+                .'<td style="text-align:right;">Rp'.number_format((int) ($loan->fine_amount ?? 0), 0, ',', '.').'</td>'
+                .'</tr>';
+        }
+
+        return $html.'</tbody></table>';
+    }
+
+    /**
+     * @param  Collection<int, Loan>  $loans
+     */
+    private function buildSpreadsheet(Collection $loans): Spreadsheet
+    {
+        $spreadsheet = new Spreadsheet;
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle(__('messages.loan_report'));
+
+        // Judul laporan.
+        $sheet->mergeCells('A1:I1');
+        $sheet->setCellValue('A1', __('messages.library_loan_report'));
+        $sheet->getStyle('A1:I1')->applyFromArray([
+            'font' => ['bold' => true, 'size' => 16],
+            'alignment' => [
+                'horizontal' => Alignment::HORIZONTAL_CENTER,
+                'vertical' => Alignment::VERTICAL_CENTER,
+            ],
+        ]);
+        $sheet->getRowDimension(1)->setRowHeight(30);
+
+        // Informasi laporan.
+        $sheet->mergeCells('A2:I2');
+        $sheet->setCellValue('A2', __('messages.printed_at').': '.now()->format('d/m/Y H:i'));
+        $sheet->getStyle('A2:I2')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+
+        // Header tabel.
+        $sheet->fromArray([
+            __('messages.number'),
+            __('messages.borrower'),
+            __('messages.book_title'),
+            __('messages.quantity'),
+            __('messages.loan_date'),
+            __('messages.due_date'),
+            __('messages.return_date'),
+            __('messages.status_label'),
+            __('messages.fine'),
+        ], null, 'A4');
 
         $sheet->getStyle('A4:I4')->applyFromArray([
-            'font' => [
-                'bold' => true,
-                'color' => ['rgb' => 'FFFFFF'],
-            ],
+            'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill' => [
-                'fillType' =>
-                    \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID,
+                'fillType' => Fill::FILL_SOLID,
                 'startColor' => ['rgb' => '2563EB'],
             ],
             'alignment' => [
-                'horizontal' =>
-                    \PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER,
-                'vertical' =>
-                    \PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER,
+                'horizontal' => Alignment::HORIZONTAL_CENTER,
+                'vertical' => Alignment::VERTICAL_CENTER,
             ],
         ]);
 
@@ -377,9 +298,9 @@ new class extends Component
                 $loan->loan_date?->format('d/m/Y') ?? '-',
                 $loan->due_date?->format('d/m/Y') ?? '-',
                 $loan->return_date?->format('d/m/Y') ?? '-',
-                $this->statusLabel((string) $loan->status),
+                $this->statusLabel($loan->status),
                 (int) ($loan->fine_amount ?? 0),
-            ], null, 'A' . $row);
+            ], null, 'A'.$row);
 
             $row++;
         }
@@ -387,38 +308,29 @@ new class extends Component
         if ($loans->isEmpty()) {
             $sheet->setCellValue('A5', __('messages.no_loan_data'));
             $sheet->mergeCells('A5:I5');
+            $sheet->getStyle('A5')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
         }
 
-        $lastRow = max(4, $row - 1);
+        $lastRow = max(5, $row - 1);
 
         // Border tabel.
-        $sheet->getStyle('A4:I' . $lastRow)->applyFromArray([
+        $sheet->getStyle('A4:I'.$lastRow)->applyFromArray([
             'borders' => [
                 'allBorders' => [
-                    'borderStyle' =>
-                        \PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN,
+                    'borderStyle' => Border::BORDER_THIN,
                     'color' => ['rgb' => 'D1D5DB'],
                 ],
             ],
         ]);
 
-        // Format angka denda.
         if ($loans->isNotEmpty()) {
-            $sheet->getStyle('I5:I' . $lastRow)
-                ->getNumberFormat()
-                ->setFormatCode('"Rp" #,##0');
+            // Format denda dan perataan kolom angka.
+            $sheet->getStyle('I5:I'.$lastRow)->getNumberFormat()->setFormatCode('"Rp" #,##0');
+            $sheet->getStyle('A5:A'.$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle('D5:D'.$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
-            $sheet->getStyle('A5:A' . $lastRow)
-                ->getAlignment()
-                ->setHorizontal(
-                    \PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER
-                );
-
-            $sheet->getStyle('D5:D' . $lastRow)
-                ->getAlignment()
-                ->setHorizontal(
-                    \PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER
-                );
+            // Filter tabel.
+            $sheet->setAutoFilter('A4:I'.$lastRow);
         }
 
         // Lebar kolom otomatis.
@@ -429,25 +341,7 @@ new class extends Component
         // Header tetap terlihat saat scroll.
         $sheet->freezePane('A5');
 
-        // Filter tabel.
-        if ($loans->isNotEmpty()) {
-            $sheet->setAutoFilter('A4:I' . $lastRow);
-        }
-
-        $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
-
-        $filename = 'loan-report-' . now()->format('Ymd-His') . '.xlsx';
-
-        return response()->streamDownload(
-            function () use ($writer) {
-                $writer->save('php://output');
-            },
-            $filename,
-            [
-                'Content-Type' =>
-                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            ]
-        );
+        return $spreadsheet;
     }
 
     /**
@@ -455,34 +349,28 @@ new class extends Component
      */
     public function with(): array
     {
-        $baseQuery = $this->filteredLoansQuery(false);
+        // Satu query GROUP BY menggantikan lima query count terpisah.
+        $counts = $this->filteredLoansQuery(false)
+            ->toBase()
+            ->selectRaw('status, count(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
 
         $statistics = [
-            'total' => (clone $baseQuery)->count(),
-
-            'pending' => (clone $baseQuery)
-                ->where('status', 'pending')
-                ->count(),
-
-            'approved' => (clone $baseQuery)
-                ->where('status', 'approved')
-                ->count(),
-
-            'returned' => (clone $baseQuery)
-                ->where('status', 'returned')
-                ->count(),
-
-            'return_requested' => (clone $baseQuery)
-                ->where('status', 'return_requested')
-                ->count(),
+            'total' => (int) $counts->sum(),
+            'pending' => (int) ($counts['pending'] ?? 0),
+            'approved' => (int) ($counts['approved'] ?? 0),
+            'returned' => (int) ($counts['returned'] ?? 0),
+            'return_requested' => (int) ($counts['return_requested'] ?? 0),
         ];
 
         return [
             'loans' => $this->filteredLoansQuery()
+                ->with(['user', 'book'])
                 ->latest('loan_date')
                 ->paginate(10),
-
             'statistics' => $statistics,
+            'statuses' => $this->statusMap(),
         ];
     }
 };
@@ -492,74 +380,41 @@ new class extends Component
 
     {{-- Header --}}
     <div>
-        <flux:heading size="xl">
-            {{ __('messages.loan_report') }}
-        </flux:heading>
-
-        <flux:text class="mt-1">
-            {{ __('messages.loan_report_description') }}
-        </flux:text>
+        <flux:heading size="xl">{{ __('messages.loan_report') }}</flux:heading>
+        <flux:text class="mt-1">{{ __('messages.loan_report_description') }}</flux:text>
     </div>
 
+    {{-- Pesan error export --}}
+    @if (session('error'))
+        <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+            {{ session('error') }}
+        </div>
+    @endif
+
     {{-- Statistik --}}
-    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:16px;">
+    @php
+        $cards = [
+            ['label' => __('messages.total_loans'), 'value' => $statistics['total']],
+            ['label' => __('messages.waiting_approval'), 'value' => $statistics['pending']],
+            ['label' => __('messages.currently_borrowed'), 'value' => $statistics['approved']],
+            ['label' => __('messages.already_returned'), 'value' => $statistics['returned']],
+            ['label' => __('messages.waiting_verification'), 'value' => $statistics['return_requested']],
+        ];
+    @endphp
 
-        <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
-            <flux:text>
-                {{ __('messages.total_loans') }}
-            </flux:text>
-
-            <flux:heading size="xl" class="mt-2">
-                {{ number_format($statistics['total']) }}
-            </flux:heading>
-        </div>
-
-        <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
-            <flux:text>
-                {{ __('messages.waiting_approval') }}
-            </flux:text>
-
-            <flux:heading size="xl" class="mt-2">
-                {{ number_format($statistics['pending']) }}
-            </flux:heading>
-        </div>
-
-        <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
-            <flux:text>
-                {{ __('messages.currently_borrowed') }}
-            </flux:text>
-
-            <flux:heading size="xl" class="mt-2">
-                {{ number_format($statistics['approved']) }}
-            </flux:heading>
-        </div>
-
-        <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
-            <flux:text>
-                {{ __('messages.already_returned') }}
-            </flux:text>
-
-            <flux:heading size="xl" class="mt-2">
-                {{ number_format($statistics['returned']) }}
-            </flux:heading>
-        </div>
-
-        <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
-            <flux:text>
-                {{ __('messages.waiting_verification') }}
-            </flux:text>
-
-            <flux:heading size="xl" class="mt-2">
-                {{ number_format($statistics['return_requested']) }}
-            </flux:heading>
-        </div>
-
+    <div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+        @foreach ($cards as $card)
+            <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
+                <flux:text>{{ $card['label'] }}</flux:text>
+                <flux:heading size="xl" class="mt-2">{{ number_format($card['value']) }}</flux:heading>
+            </div>
+        @endforeach
     </div>
 
     {{-- Filter dan Export --}}
-    <div class="flex items-end justify-between gap-3 flex-wrap">
+    <div class="flex flex-wrap items-end justify-between gap-3">
 
-        <div class="flex items-end gap-3 flex-wrap">
+        <div class="flex flex-wrap items-end gap-3">
 
             <div class="w-64 max-w-full">
                 <flux:input
@@ -572,35 +427,11 @@ new class extends Component
 
             <div class="w-52 max-w-full">
                 <flux:select wire:model.live="statusFilter">
+                    <flux:select.option value="">{{ __('messages.all_statuses') }}</flux:select.option>
 
-                    <flux:select.option value="">
-                        {{ __('messages.all_statuses') }}
-                    </flux:select.option>
-
-                    <flux:select.option value="pending">
-                        {{ __('messages.waiting_approval') }}
-                    </flux:select.option>
-
-                    <flux:select.option value="approved">
-                        {{ __('messages.currently_borrowed') }}
-                    </flux:select.option>
-
-                    <flux:select.option value="rejected">
-                        {{ __('messages.rejected') }}
-                    </flux:select.option>
-
-                    <flux:select.option value="return_requested">
-                        {{ __('messages.waiting_verification') }}
-                    </flux:select.option>
-
-                    <flux:select.option value="returned">
-                        {{ __('messages.already_returned') }}
-                    </flux:select.option>
-
-                    <flux:select.option value="cancelled">
-                        {{ __('messages.cancelled') }}
-                    </flux:select.option>
-
+                    @foreach ($statuses as $value => $status)
+                        <flux:select.option :value="$value">{{ $status['label'] }}</flux:select.option>
+                    @endforeach
                 </flux:select>
             </div>
 
@@ -609,6 +440,7 @@ new class extends Component
                     type="date"
                     wire:model.live="startDate"
                     :label="__('messages.start_date')"
+                    :max="$endDate ?: null"
                 />
             </div>
 
@@ -617,24 +449,23 @@ new class extends Component
                     type="date"
                     wire:model.live="endDate"
                     :label="__('messages.end_date')"
+                    :min="$startDate ?: null"
                 />
             </div>
 
-            <flux:button
-                wire:click="resetFilters"
-                variant="ghost"
-                icon="arrow-path"
-            >
+            <flux:button wire:click="resetFilters" variant="ghost" icon="arrow-path">
                 {{ __('messages.reset') }}
             </flux:button>
 
         </div>
 
         {{-- Tombol Export --}}
-        <div class="flex items-center gap-2 flex-wrap">
+        <div class="flex flex-wrap items-center gap-2">
 
             <flux:button
                 wire:click="exportPdf"
+                wire:loading.attr="disabled"
+                wire:target="exportPdf"
                 variant="primary"
                 icon="document-text"
             >
@@ -643,8 +474,10 @@ new class extends Component
 
             <flux:button
                 wire:click="exportExcel"
+                wire:loading.attr="disabled"
+                wire:target="exportExcel"
                 variant="primary"
-                icon="document-text"
+                icon="table-cells"
             >
                 {{ __('messages.export_excel') }}
             </flux:button>
@@ -659,64 +492,28 @@ new class extends Component
         <flux:table>
 
             <flux:table.columns>
-
-                <flux:table.column style="padding-left:1.5rem;">
-                    {{ __('messages.number') }}
-                </flux:table.column>
-
-                <flux:table.column>
-                    {{ __('messages.borrower') }}
-                </flux:table.column>
-
-                <flux:table.column>
-                    {{ __('messages.book_title') }}
-                </flux:table.column>
-
-                <flux:table.column>
-                    {{ __('messages.quantity') }}
-                </flux:table.column>
-
-                <flux:table.column>
-                    {{ __('messages.loan_date') }}
-                </flux:table.column>
-
-                <flux:table.column>
-                    {{ __('messages.due_date') }}
-                </flux:table.column>
-
-                <flux:table.column>
-                    {{ __('messages.return_date') }}
-                </flux:table.column>
-
-                {{-- Perbaikan: gunakan status_label --}}
-                <flux:table.column>
-                    {{ __('messages.status_label') }}
-                </flux:table.column>
-
-                <flux:table.column style="padding-right:1.5rem;">
-                    {{ __('messages.fine') }}
-                </flux:table.column>
-
+                <flux:table.column class="ps-6">{{ __('messages.number') }}</flux:table.column>
+                <flux:table.column>{{ __('messages.borrower') }}</flux:table.column>
+                <flux:table.column>{{ __('messages.book_title') }}</flux:table.column>
+                <flux:table.column>{{ __('messages.quantity') }}</flux:table.column>
+                <flux:table.column>{{ __('messages.loan_date') }}</flux:table.column>
+                <flux:table.column>{{ __('messages.due_date') }}</flux:table.column>
+                <flux:table.column>{{ __('messages.return_date') }}</flux:table.column>
+                <flux:table.column>{{ __('messages.status_label') }}</flux:table.column>
+                <flux:table.column class="pe-6">{{ __('messages.fine') }}</flux:table.column>
             </flux:table.columns>
 
             <flux:table.rows>
 
                 @forelse ($loans as $loan)
-
                     @php
-                        $status = [
-                            'pending' => [__('messages.waiting_approval'), 'amber'],
-                            'approved' => [__('messages.currently_borrowed'), 'green'],
-                            'rejected' => [__('messages.rejected'), 'red'],
-                            'cancelled' => [__('messages.cancelled'), 'zinc'],
-                            'return_requested' => [__('messages.waiting_verification'), 'amber'],
-                            'returned' => [__('messages.already_returned'), 'blue'],
-                        ][$loan->status] ?? [__('messages.unknown'), 'zinc'];
+                        $status = $statuses[$loan->status]
+                            ?? ['label' => __('messages.unknown'), 'color' => 'zinc'];
                     @endphp
 
                     <flux:table.row :key="$loan->id">
 
-                        <flux:table.cell style="padding-left:1.5rem;">
+                        <flux:table.cell class="ps-6">
                             {{ $loans->firstItem() + $loop->index }}
                         </flux:table.cell>
 
@@ -728,35 +525,26 @@ new class extends Component
                             <div class="font-medium">
                                 {{ $loan->book?->title ?? __('messages.book_not_found') }}
                             </div>
-
                             <div class="text-xs text-zinc-500">
                                 {{ $loan->book?->author ?? '-' }}
                             </div>
                         </flux:table.cell>
 
-                        <flux:table.cell>
-                            {{ $loan->quantity }}
-                        </flux:table.cell>
+                        <flux:table.cell>{{ $loan->quantity }}</flux:table.cell>
+
+                        <flux:table.cell>{{ $loan->loan_date?->format('d/m/Y') ?? '-' }}</flux:table.cell>
+
+                        <flux:table.cell>{{ $loan->due_date?->format('d/m/Y') ?? '-' }}</flux:table.cell>
+
+                        <flux:table.cell>{{ $loan->return_date?->format('d/m/Y') ?? '-' }}</flux:table.cell>
 
                         <flux:table.cell>
-                            {{ $loan->loan_date?->format('d/m/Y') ?? '-' }}
-                        </flux:table.cell>
-
-                        <flux:table.cell>
-                            {{ $loan->due_date?->format('d/m/Y') ?? '-' }}
-                        </flux:table.cell>
-
-                        <flux:table.cell>
-                            {{ $loan->return_date?->format('d/m/Y') ?? '-' }}
-                        </flux:table.cell>
-
-                        <flux:table.cell>
-                            <flux:badge size="sm" :color="$status[1]">
-                                {{ $status[0] }}
+                            <flux:badge size="sm" :color="$status['color']">
+                                {{ $status['label'] }}
                             </flux:badge>
                         </flux:table.cell>
 
-                        <flux:table.cell style="padding-right:1.5rem;">
+                        <flux:table.cell class="pe-6">
                             Rp{{ number_format($loan->fine_amount ?? 0, 0, ',', '.') }}
                         </flux:table.cell>
 
@@ -765,16 +553,9 @@ new class extends Component
                 @empty
 
                     <flux:table.row>
-                        <flux:table.cell colspan="9" style="text-align:center; padding:2rem;">
-
-                            <flux:heading size="lg">
-                                {{ __('messages.no_report_data') }}
-                            </flux:heading>
-
-                            <flux:text class="mt-1">
-                                {{ __('messages.no_matching_transactions') }}
-                            </flux:text>
-
+                        <flux:table.cell colspan="9" class="p-8 text-center">
+                            <flux:heading size="lg">{{ __('messages.no_report_data') }}</flux:heading>
+                            <flux:text class="mt-1">{{ __('messages.no_matching_transactions') }}</flux:text>
                         </flux:table.cell>
                     </flux:table.row>
 
@@ -787,30 +568,21 @@ new class extends Component
     </div>
 
     {{-- Pagination --}}
-    <div class="flex items-center justify-between gap-3 flex-wrap">
+    <div class="flex flex-wrap items-center justify-between gap-3">
 
         <flux:text size="sm">
-
             @if ($loans->total() > 0)
-
                 {{ __('messages.showing') }}
-                {{ $loans->firstItem() }} -
-                {{ $loans->lastItem() }}
+                {{ $loans->firstItem() }} - {{ $loans->lastItem() }}
                 {{ __('messages.of') }}
                 {{ $loans->total() }}
                 {{ __('messages.loan_transactions') }}
-
             @else
-
                 {{ __('messages.no_loan_data') }}
-
             @endif
-
         </flux:text>
 
-        <div>
-            {{ $loans->links() }}
-        </div>
+        <div>{{ $loans->links() }}</div>
 
     </div>
 

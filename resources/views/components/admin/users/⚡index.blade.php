@@ -8,7 +8,6 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Livewire\Component;
 use Livewire\WithPagination;
-use Throwable;
 
 new class extends Component
 {
