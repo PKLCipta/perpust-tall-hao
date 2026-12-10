@@ -70,7 +70,7 @@ class LoanSeeder extends Seeder
                     ->firstOrFail();
 
                 $loan = Loan::firstOrCreate(
-                    ['notes' => '[SEED] Contoh peminjaman ' . $sample['key']],
+                    ['notes' => '[SEED] Contoh peminjaman '.$sample['key']],
                     [
                         'user_id' => $borrower->id,
                         'book_id' => $book->id,
@@ -86,7 +86,7 @@ class LoanSeeder extends Seeder
                 if ($loan->wasRecentlyCreated && $sample['status'] === 'approved') {
                     if ($book->stock < $sample['quantity']) {
                         throw new RuntimeException(
-                            'Stok buku tidak mencukupi: ' . $book->title
+                            'Stok buku tidak mencukupi: '.$book->title
                         );
                     }
 
