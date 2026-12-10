@@ -1,3 +1,4 @@
+
 <?php
 
 use App\Models\Book;
@@ -60,18 +61,15 @@ new class extends Component
 
     /**
      * Memastikan pengguna sudah login dan berperan sebagai peminjam.
-     * Mengembalikan false (dan mengarahkan ke login) jika belum login.
      */
     private function ensureBorrower(): bool
     {
-        // Pengunjung harus login sebelum mengajukan peminjaman.
         if (! auth()->check()) {
             $this->redirectRoute('login');
 
             return false;
         }
 
-        // Hanya peminjam yang boleh mengajukan peminjaman.
         abort_unless(auth()->user()->isPeminjam(), 403);
 
         return true;
@@ -260,29 +258,17 @@ new class extends Component
                 class="group flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md dark:border-zinc-700 dark:bg-zinc-900"
             >
 
-                {{-- Sampul Buku --}}
+                {{-- Sampul Buku dari Picsum Photos --}}
                 <div
-                    class="flex items-center justify-center bg-zinc-100 dark:bg-zinc-800"
-                    style="height:192px; padding:20px;"
+                    class="overflow-hidden bg-zinc-100 dark:bg-zinc-800"
+                    style="height:192px;"
                 >
-
-                    <div
-                        class="flex flex-col items-center justify-center rounded-r-lg border-l-4 border-zinc-500 bg-white text-center shadow-lg dark:border-zinc-400 dark:bg-zinc-700"
-                        style="height:100%; width:128px; padding:0 12px;"
+                    <img
+                        src="https://picsum.photos/seed/book-{{ $book->id }}/300/400"
+                        alt="Sampul {{ $book->title }}"
+                        class="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                        loading="lazy"
                     >
-
-                        <flux:icon.book-open class="mb-3 size-8 text-zinc-500 dark:text-zinc-200" />
-
-                        <span class="line-clamp-3 text-sm font-bold text-zinc-800 dark:text-white">
-                            {{ $book->title }}
-                        </span>
-
-                        <span class="mt-2 text-xs text-zinc-500 dark:text-zinc-300">
-                            {{ $book->author }}
-                        </span>
-
-                    </div>
-
                 </div>
 
                 {{-- Informasi Buku --}}
