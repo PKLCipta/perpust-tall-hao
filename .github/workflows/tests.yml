@@ -42,3 +42,13 @@ jobs:
 
       - name: Run CI Checks
         run: composer ci:check
+
+      - name: Show Laravel Log
+        if: always()
+        run: |
+          echo "=== Laravel Log ==="
+          if [ -f storage/logs/laravel.log ]; then
+            tail -n 100 storage/logs/laravel.log
+          else
+            echo "Laravel log tidak ditemukan."
+          fi
