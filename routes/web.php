@@ -3,7 +3,7 @@
 
 use Illuminate\Support\Facades\Route;
 
-Route::view('/', 'welcome')->name('home');
+Route::livewire('/', 'peminjam.books.index')->name('home');
 
 Route::get('/language/{locale}', function (string $locale) {
     if (! in_array($locale, ['id', 'en'], true)) {

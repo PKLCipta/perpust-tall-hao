@@ -2,6 +2,8 @@
 <?php
 
 return [
+    'login' => 'Masuk',
+    'register' => 'Daftar',
     'dashboard' => 'Dashboard',
     'welcome_user' => 'Selamat datang, :name!',
     'dashboard_summary' => 'Berikut ringkasan aktivitas perpustakaan.',

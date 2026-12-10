@@ -2,6 +2,8 @@
 <?php
 
 return [
+    'login' => 'Login',
+    'register' => 'Register',
     'dashboard' => 'Dashboard',
     'welcome_user' => 'Welcome, :name!',
     'dashboard_summary' => 'Here is a summary of library activity.',

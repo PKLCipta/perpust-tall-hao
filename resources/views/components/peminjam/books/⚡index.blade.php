@@ -1,4 +1,3 @@
-
 <?php
 
 use App\Models\Book;
@@ -14,10 +13,13 @@ new class extends Component
     use WithPagination;
 
     public string $search = '';
+
     public string $categoryFilter = '';
 
     public bool $showBorrowModal = false;
+
     public ?int $selectedBookId = null;
+
     public int $quantity = 1;
 
     public function updatedSearch(): void
@@ -37,9 +39,9 @@ new class extends Component
                 ->with('category')
                 ->when($this->search !== '', function ($query) {
                     $query->where(function ($q) {
-                        $q->where('title', 'like', '%' . $this->search . '%')
-                            ->orWhere('author', 'like', '%' . $this->search . '%')
-                            ->orWhere('publisher', 'like', '%' . $this->search . '%');
+                        $q->where('title', 'like', "%{$this->search}%")
+                            ->orWhere('author', 'like', "%{$this->search}%")
+                            ->orWhere('publisher', 'like', "%{$this->search}%");
                     });
                 })
                 ->when($this->categoryFilter !== '', function ($query) {
@@ -57,17 +59,37 @@ new class extends Component
     }
 
     /**
+     * Memastikan pengguna sudah login dan berperan sebagai peminjam.
+     * Mengembalikan false (dan mengarahkan ke login) jika belum login.
+     */
+    private function ensureBorrower(): bool
+    {
+        // Pengunjung harus login sebelum mengajukan peminjaman.
+        if (! auth()->check()) {
+            $this->redirectRoute('login');
+
+            return false;
+        }
+
+        // Hanya peminjam yang boleh mengajukan peminjaman.
+        abort_unless(auth()->user()->isPeminjam(), 403);
+
+        return true;
+    }
+
+    /**
      * Membuka modal pengajuan peminjaman.
      */
     public function openBorrowModal(int $bookId): void
     {
+        if (! $this->ensureBorrower()) {
+            return;
+        }
+
         $book = Book::findOrFail($bookId);
 
         if ($book->stock < 1) {
-            session()->flash(
-                'error',
-                __('messages.stock_empty_message')
-            );
+            session()->flash('error', __('messages.stock_empty_message'));
 
             return;
         }
@@ -97,20 +119,18 @@ new class extends Component
      */
     public function borrow(): void
     {
+        if (! $this->ensureBorrower()) {
+            return;
+        }
+
         $this->validate([
-            'selectedBookId' => [
-                'required',
-                'integer',
-                'exists:books,id',
-            ],
-            'quantity' => [
-                'required',
-                'integer',
-                'min:1',
-            ],
+            'selectedBookId' => ['required', 'integer', 'exists:books,id'],
+            'quantity' => ['required', 'integer', 'min:1'],
         ]);
 
-        DB::transaction(function () {
+        $user = auth()->user();
+
+        DB::transaction(function () use ($user) {
             $book = Book::whereKey($this->selectedBookId)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -124,14 +144,6 @@ new class extends Component
             if ($this->quantity > $book->stock) {
                 throw ValidationException::withMessages([
                     'quantity' => __('messages.insufficient_stock'),
-                ]);
-            }
-
-            $user = auth()->user();
-
-            if (!$user) {
-                throw ValidationException::withMessages([
-                    'quantity' => __('messages.unauthorized_action'),
                 ]);
             }
 
@@ -155,18 +167,14 @@ new class extends Component
                     'quantity' => $this->quantity,
                 ])
                 ->log(
-                    $user->name . ' mengajukan peminjaman buku "' .
-                    $book->title . '" sebanyak ' .
-                    $this->quantity . ' eksemplar'
+                    "{$user->name} mengajukan peminjaman buku \"{$book->title}\""
+                    ." sebanyak {$this->quantity} eksemplar"
                 );
         });
 
         $this->closeBorrowModal();
 
-        session()->flash(
-            'success',
-            __('messages.borrow_request_success')
-        );
+        session()->flash('success', __('messages.borrow_request_success'));
     }
 };
 ?>
