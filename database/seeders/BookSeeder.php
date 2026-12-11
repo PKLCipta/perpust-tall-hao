@@ -14,6 +14,18 @@ class BookSeeder extends Seeder
         $novel = Category::where('name', 'Novel')->firstOrFail();
 
         Book::updateOrCreate(
+            ['title' => 'Kancil dan Buaya'],
+            [
+                'category_id' => $novel->id,
+                'author' => 'Anonim',
+                'publisher' => 'Pustaka Cerita',
+                'publication_year' => 2020,
+                'stock' => 10,
+                'description' => 'Cerita rakyat tentang kecerdikan seekor kancil.',
+            ]
+        );
+
+        Book::updateOrCreate(
             ['title' => 'Laravel untuk Pemula'],
             [
                 'category_id' => $programming->id,

@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Database\Factories\LoanFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Spatie\Activitylog\LogOptions;
@@ -9,7 +11,8 @@ use Spatie\Activitylog\Traits\LogsActivity;
 
 class Loan extends Model
 {
-    use LogsActivity;
+    /** @use HasFactory<LoanFactory> */
+    use HasFactory, LogsActivity;
 
     protected $fillable = [
         'user_id',

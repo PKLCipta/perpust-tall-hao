@@ -33,5 +33,14 @@ class UserSeeder extends Seeder
                 ]
             );
         }
+
+        User::updateOrCreate(
+            ['email' => 'peminjam@perpustakaan.test'],
+            [
+                'name' => 'Peminjam',
+                'password' => 'password',
+                'role' => User::ROLE_PEMINJAM,
+            ]
+        );
     }
 }
