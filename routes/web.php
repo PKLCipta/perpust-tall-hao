@@ -34,6 +34,8 @@ Route::middleware(['auth', 'verified', 'role:admin'])
     ->group(function () {
         Route::view('/dashboard', 'dashboard')->name('dashboard');
 
+        Route::livewire('/analytics', 'analytics.index')->name('analytics');
+
         Route::livewire('/users', 'admin.users.index')
             ->name('users.index');
 
@@ -56,6 +58,8 @@ Route::middleware(['auth', 'verified', 'role:petugas'])
     ->group(function () {
         Route::view('/dashboard', 'dashboard')
             ->name('dashboard');
+
+        Route::livewire('/analytics', 'analytics.index')->name('analytics');
 
         Route::livewire('/loans', 'petugas.loans.index')
             ->name('loans.index');

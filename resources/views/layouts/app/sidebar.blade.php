@@ -93,6 +93,14 @@
                             {{ __('messages.activity_logs') }}
                         </flux:sidebar.item>
 
+                        <flux:sidebar.item
+                            icon="chart-bar"
+                            :href="route('admin.analytics')"
+                            :current="request()->routeIs('admin.analytics')"
+                            wire:navigate
+                        >
+                            Analitik & Laporan
+                        </flux:sidebar.item>
                     @endif
                 @endauth
 
@@ -118,6 +126,14 @@
                             {{ __('messages.reports') }}
                         </flux:sidebar.item>
 
+                        <flux:sidebar.item
+                            icon="chart-bar"
+                            :href="route('petugas.analytics')"
+                            :current="request()->routeIs('petugas.analytics')"
+                            wire:navigate
+                        >
+                            Analitik & Laporan
+                        </flux:sidebar.item>
                     @endif
                 @endauth
 
