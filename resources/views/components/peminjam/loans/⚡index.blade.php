@@ -41,6 +41,7 @@ new class extends Component {
                     $query->where('status', $this->statusFilter);
                 })
                 ->latest()
+                ->orderBy('id')
                 ->paginate(10),
         ];
     }
