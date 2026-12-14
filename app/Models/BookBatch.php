@@ -25,11 +25,17 @@ class BookBatch extends Model
         ];
     }
 
+    /**
+     * @return BelongsTo<Book, $this>
+     */
     public function book(): BelongsTo
     {
         return $this->belongsTo(Book::class);
     }
 
+    /**
+     * @return HasMany<BookItem, $this>
+     */
     public function items(): HasMany
     {
         return $this->hasMany(BookItem::class);

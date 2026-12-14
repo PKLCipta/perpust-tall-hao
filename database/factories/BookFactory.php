@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\Book;
+use App\Models\BookBatch;
 use App\Models\BookItem;
 use App\Models\Category;
 use Illuminate\Database\Eloquent\Factories\Factory;

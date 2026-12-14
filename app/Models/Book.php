@@ -79,11 +79,17 @@ class Book extends Model
         return $this->hasMany(Loan::class);
     }
 
+    /**
+     * @return HasMany<BookBatch, $this>
+     */
     public function batches(): HasMany
     {
         return $this->hasMany(BookBatch::class);
     }
 
+    /**
+     * @return HasMany<BookItem, $this>
+     */
     public function items(): HasMany
     {
         return $this->hasMany(BookItem::class);

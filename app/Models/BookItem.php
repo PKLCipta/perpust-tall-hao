@@ -33,16 +33,25 @@ class BookItem extends Model
         'notes',
     ];
 
+    /**
+     * @return BelongsTo<Book, $this>
+     */
     public function book(): BelongsTo
     {
         return $this->belongsTo(Book::class);
     }
 
+    /**
+     * @return BelongsTo<BookBatch, $this>
+     */
     public function batch(): BelongsTo
     {
         return $this->belongsTo(BookBatch::class, 'book_batch_id');
     }
 
+    /**
+     * @return HasMany<LoanItem, $this>
+     */
     public function loanItems(): HasMany
     {
         return $this->hasMany(LoanItem::class);

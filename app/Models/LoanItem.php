@@ -20,11 +20,17 @@ class LoanItem extends Model
         ];
     }
 
+    /**
+     * @return BelongsTo<Loan, $this>
+     */
     public function loan(): BelongsTo
     {
         return $this->belongsTo(Loan::class);
     }
 
+    /**
+     * @return BelongsTo<BookItem, $this>
+     */
     public function bookItem(): BelongsTo
     {
         return $this->belongsTo(BookItem::class);

@@ -70,6 +70,9 @@ class Loan extends Model
         return $this->belongsTo(Book::class);
     }
 
+    /**
+     * @return HasMany<LoanItem, $this>
+     */
     public function loanItems(): HasMany
     {
         return $this->hasMany(LoanItem::class);
