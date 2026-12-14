@@ -2,43 +2,69 @@
 <?php
 
 use App\Models\Book;
+use App\Models\BookBatch;
+use App\Models\BookItem;
 use App\Models\Category;
 use App\Models\User;
 use Livewire\Livewire;
 
-test('admin can view book list', function () {
-    $admin = User::factory()->create([
-        'role' => User::ROLE_ADMIN,
-    ]);
-
-    $category = Category::create([
-        'name' => 'Teknologi',
-    ]);
-
-    Book::create([
+function createBookForAdminTest(Category $category, int $stock = 0): Book
+{
+    $book = Book::create([
         'category_id' => $category->id,
         'title' => 'Belajar Laravel',
         'author' => 'John Doe',
         'publisher' => 'ABC',
         'publication_year' => 2025,
-        'stock' => 5,
+        'stock' => 0,
     ]);
 
-    $this->actingAs($admin);
+    if ($stock > 0) {
+        $batch = BookBatch::create([
+            'book_id' => $book->id,
+            'batch_code' => 'TEST-' . $book->id,
+            'procurement_date' => now()->toDateString(),
+            'quantity' => $stock,
+            'notes' => 'Data pengujian',
+        ]);
 
-    Livewire::test('admin.books.index')
-        ->assertSee('Belajar Laravel')
-        ->assertSee('Teknologi');
-});
+        foreach (range(1, $stock) as $number) {
+            BookItem::create([
+                'book_id' => $book->id,
+                'book_batch_id' => $batch->id,
+                'barcode' => "TEST-{$book->id}-{$number}",
+                'condition' => BookItem::CONDITION_GOOD,
+                'status' => BookItem::STATUS_AVAILABLE,
+            ]);
+        }
+    }
 
-test('admin can create a book', function () {
+    return $book;
+}
+
+test('admin can view book list with available item count', function () {
     $admin = User::factory()->create([
         'role' => User::ROLE_ADMIN,
     ]);
 
-    $category = Category::create([
-        'name' => 'Komputer',
+    $category = Category::create(['name' => 'Teknologi']);
+
+    $book = createBookForAdminTest($category, 5);
+
+    $this->actingAs($admin);
+
+    Livewire::test('admin.books.index')
+        ->assertSee($book->title)
+        ->assertSee('Teknologi')
+        ->assertSee('5');
+});
+
+test('admin can create a book without stock input', function () {
+    $admin = User::factory()->create([
+        'role' => User::ROLE_ADMIN,
     ]);
+
+    $category = Category::create(['name' => 'Komputer']);
 
     $this->actingAs($admin);
 
@@ -49,7 +75,6 @@ test('admin can create a book', function () {
         ->set('author', 'Jane Doe')
         ->set('publisher', 'ABC')
         ->set('publication_year', '2025')
-        ->set('stock', '10')
         ->set('description', 'Buku PHP')
         ->call('save')
         ->assertHasNoErrors()
@@ -59,8 +84,11 @@ test('admin can create a book', function () {
         'category_id' => $category->id,
         'title' => 'Belajar PHP',
         'author' => 'Jane Doe',
-        'stock' => 10,
     ]);
+
+    $book = Book::where('title', 'Belajar PHP')->firstOrFail();
+
+    $this->assertDatabaseCount('book_items', 0);
 });
 
 test('book title is required', function () {
@@ -68,9 +96,7 @@ test('book title is required', function () {
         'role' => User::ROLE_ADMIN,
     ]);
 
-    $category = Category::create([
-        'name' => 'Pendidikan',
-    ]);
+    $category = Category::create(['name' => 'Pendidikan']);
 
     $this->actingAs($admin);
 
@@ -81,7 +107,6 @@ test('book title is required', function () {
         ->set('author', 'John Doe')
         ->set('publisher', 'ABC')
         ->set('publication_year', '2025')
-        ->set('stock', '5')
         ->call('save')
         ->assertHasErrors(['title' => 'required']);
 });
@@ -100,28 +125,18 @@ test('book category must exist', function () {
         ->set('author', 'John Doe')
         ->set('publisher', 'ABC')
         ->set('publication_year', '2025')
-        ->set('stock', '5')
         ->call('save')
         ->assertHasErrors(['category_id' => 'exists']);
 });
 
-test('admin can edit a book', function () {
+test('admin can edit book identity without changing physical items', function () {
     $admin = User::factory()->create([
         'role' => User::ROLE_ADMIN,
     ]);
 
-    $category = Category::create([
-        'name' => 'Teknologi',
-    ]);
+    $category = Category::create(['name' => 'Teknologi']);
 
-    $book = Book::create([
-        'category_id' => $category->id,
-        'title' => 'Belajar PHP',
-        'author' => 'John Doe',
-        'publisher' => 'ABC',
-        'publication_year' => 2024,
-        'stock' => 5,
-    ]);
+    $book = createBookForAdminTest($category, 5);
 
     $this->actingAs($admin);
 
@@ -129,7 +144,6 @@ test('admin can edit a book', function () {
         ->call('edit', $book->id)
         ->assertSet('showEditModal', true)
         ->set('title', 'Belajar Laravel')
-        ->set('stock', '10')
         ->call('update')
         ->assertHasNoErrors()
         ->assertSet('showEditModal', false);
@@ -137,38 +151,28 @@ test('admin can edit a book', function () {
     $this->assertDatabaseHas('books', [
         'id' => $book->id,
         'title' => 'Belajar Laravel',
-        'stock' => 10,
     ]);
+
+    $this->assertDatabaseCount('book_items', 5);
 });
 
-test('admin can delete a book', function () {
+test('admin cannot delete a book that has physical items', function () {
     $admin = User::factory()->create([
         'role' => User::ROLE_ADMIN,
     ]);
 
-    $category = Category::create([
-        'name' => 'Komputer',
-    ]);
+    $category = Category::create(['name' => 'Komputer']);
 
-    $book = Book::create([
-        'category_id' => $category->id,
-        'title' => 'Belajar Database',
-        'author' => 'Jane Doe',
-        'publisher' => 'ABC',
-        'publication_year' => 2025,
-        'stock' => 3,
-    ]);
+    $book = createBookForAdminTest($category, 3);
 
     $this->actingAs($admin);
 
     Livewire::test('admin.books.index')
         ->call('confirmDelete', $book->id)
-        ->assertSet('showDeleteModal', true)
         ->call('delete')
-        ->assertHasNoErrors()
-        ->assertSet('showDeleteModal', false);
+        ->assertSet('showDeleteModal', true);
 
-    $this->assertDatabaseMissing('books', [
+    $this->assertDatabaseHas('books', [
         'id' => $book->id,
     ]);
 });
@@ -178,27 +182,13 @@ test('admin can search books by title', function () {
         'role' => User::ROLE_ADMIN,
     ]);
 
-    $category = Category::create([
-        'name' => 'Teknologi',
-    ]);
+    $category = Category::create(['name' => 'Teknologi']);
 
-    Book::create([
-        'category_id' => $category->id,
-        'title' => 'Belajar Laravel',
-        'author' => 'John Doe',
-        'publisher' => 'ABC',
-        'publication_year' => 2025,
-        'stock' => 5,
-    ]);
+    $book = createBookForAdminTest($category);
+    $book->update(['title' => 'Belajar Laravel']);
 
-    Book::create([
-        'category_id' => $category->id,
-        'title' => 'Belajar Python',
-        'author' => 'Jane Doe',
-        'publisher' => 'XYZ',
-        'publication_year' => 2025,
-        'stock' => 3,
-    ]);
+    $otherBook = createBookForAdminTest($category);
+    $otherBook->update(['title' => 'Belajar Python']);
 
     $this->actingAs($admin);
 
@@ -213,31 +203,14 @@ test('admin can filter books by category', function () {
         'role' => User::ROLE_ADMIN,
     ]);
 
-    $technology = Category::create([
-        'name' => 'Teknologi',
-    ]);
+    $technology = Category::create(['name' => 'Teknologi']);
+    $history = Category::create(['name' => 'Sejarah']);
 
-    $history = Category::create([
-        'name' => 'Sejarah',
-    ]);
+    $technologyBook = createBookForAdminTest($technology);
+    $technologyBook->update(['title' => 'Belajar Laravel']);
 
-    Book::create([
-        'category_id' => $technology->id,
-        'title' => 'Belajar Laravel',
-        'author' => 'John Doe',
-        'publisher' => 'ABC',
-        'publication_year' => 2025,
-        'stock' => 5,
-    ]);
-
-    Book::create([
-        'category_id' => $history->id,
-        'title' => 'Sejarah Indonesia',
-        'author' => 'Jane Doe',
-        'publisher' => 'XYZ',
-        'publication_year' => 2025,
-        'stock' => 3,
-    ]);
+    $historyBook = createBookForAdminTest($history);
+    $historyBook->update(['title' => 'Sejarah Indonesia']);
 
     $this->actingAs($admin);
 

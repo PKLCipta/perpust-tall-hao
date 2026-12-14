@@ -25,8 +25,16 @@ class Book extends Model
         'publisher',
         'publication_year',
         'stock',
+        'is_catalogued',
         'description',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'is_catalogued' => 'boolean',
+        ];
+    }
 
     public function getActivitylogOptions(): LogOptions
     {
@@ -69,5 +77,15 @@ class Book extends Model
     public function loans(): HasMany
     {
         return $this->hasMany(Loan::class);
+    }
+
+    public function batches(): HasMany
+    {
+        return $this->hasMany(BookBatch::class);
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(BookItem::class);
     }
 }

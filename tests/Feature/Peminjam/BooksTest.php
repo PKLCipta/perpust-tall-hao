@@ -2,6 +2,8 @@
 <?php
 
 use App\Models\Book;
+use App\Models\BookBatch;
+use App\Models\BookItem;
 use App\Models\Category;
 use App\Models\Loan;
 use App\Models\User;
@@ -25,7 +27,7 @@ function createBookForPeminjamTest(
         'name' => 'Kategori '.uniqid(),
     ]);
 
-    return Book::create([
+    $book = Book::create([
         'category_id' => $category->id,
         'title' => $title,
         'author' => $author,
@@ -33,6 +35,28 @@ function createBookForPeminjamTest(
         'publication_year' => 2025,
         'stock' => $stock,
     ]);
+
+    if ($stock > 0) {
+        $batch = BookBatch::create([
+            'book_id' => $book->id,
+            'batch_code' => 'TEST-'.$book->id,
+            'quantity' => $stock,
+            'procurement_date' => now()->toDateString(),
+            'notes' => 'Data pengujian',
+        ]);
+
+        for ($i = 1; $i <= $stock; $i++) {
+            BookItem::create([
+                'book_id' => $book->id,
+                'book_batch_id' => $batch->id,
+                'barcode' => "TEST-{$book->id}-{$i}",
+                'condition' => BookItem::CONDITION_GOOD,
+                'status' => BookItem::STATUS_AVAILABLE,
+            ]);
+        }
+    }
+
+    return $book;
 }
 
 function peminjamBookComponent(User $user)

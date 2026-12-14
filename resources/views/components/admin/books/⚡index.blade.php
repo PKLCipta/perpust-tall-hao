@@ -27,7 +27,6 @@ new class extends Component
     public string $author = '';
     public string $publisher = '';
     public string $publication_year = '';
-    public string $stock = '0';
     public string $description = '';
 
     public function updatedSearch(): void
@@ -44,7 +43,12 @@ new class extends Component
     {
         return [
             'books' => Book::query()
+                ->where('is_catalogued', true)
                 ->with('category')
+                ->withCount([
+                    'items as available_stock' => fn ($query) => $query
+                        ->where('status', 'available'),
+                ])
                 ->when($this->search, function ($query) {
                     $query->where(function ($q) {
                         $q->where('title', 'like', '%' . $this->search . '%')
@@ -70,12 +74,10 @@ new class extends Component
             'author' => __('messages.books.author'),
             'publisher' => __('messages.books.publisher'),
             'publication_year' => __('messages.books.year'),
-            'stock' => __('messages.books.stock'),
             'description' => __('messages.books.description_optional'),
         ];
     }
 
-    // OPEN CREATE MODAL
     public function openCreate(): void
     {
         $this->reset([
@@ -88,14 +90,11 @@ new class extends Component
             'selectedBookId',
         ]);
 
-        $this->stock = '0';
-
         $this->resetValidation();
 
         $this->showCreateModal = true;
     }
 
-    // CREATE BOOK
     public function save(): void
     {
         $validated = $this->validate([
@@ -104,16 +103,16 @@ new class extends Component
             'author' => 'required|string|max:150',
             'publisher' => 'required|string|max:150',
             'publication_year' => 'required|integer|min:1000|max:' . date('Y'),
-            'stock' => 'required|integer|min:0',
             'description' => 'nullable|string',
         ], [], $this->attributeNames());
 
-        DB::beginTransaction();
-
         try {
-            Book::create($validated);
-
-            DB::commit();
+            DB::transaction(function () use ($validated) {
+                Book::create([
+                    ...$validated,
+                    'is_catalogued' => true,
+                ]);
+            });
 
             $this->reset([
                 'category_id',
@@ -125,46 +124,35 @@ new class extends Component
                 'showCreateModal',
             ]);
 
-            $this->stock = '0';
-
             session()->flash(
                 'success',
                 __('messages.books.created_success')
             );
 
         } catch (QueryException $e) {
-            DB::rollBack();
-
             Log::error('Database error while creating book.', [
                 'message' => $e->getMessage(),
                 'user_id' => auth()->id(),
             ]);
 
-            session()->flash(
-                'error',
-                __('messages.books.operation_failed')
-            );
+            session()->flash('error', __('messages.books.operation_failed'));
 
         } catch (\Throwable $e) {
-            DB::rollBack();
-
             Log::error('Unexpected error while creating book.', [
                 'message' => $e->getMessage(),
                 'user_id' => auth()->id(),
             ]);
 
-            session()->flash(
-                'error',
-                __('messages.books.operation_failed')
-            );
+            session()->flash('error', __('messages.books.operation_failed'));
         }
     }
 
-    // OPEN EDIT MODAL
     public function edit(int $id): void
     {
         try {
-            $book = Book::findOrFail($id);
+            $book = Book::query()
+                ->where('is_catalogued', true)
+                ->findOrFail($id);
 
             $this->selectedBookId = $book->id;
             $this->category_id = (string) $book->category_id;
@@ -172,7 +160,6 @@ new class extends Component
             $this->author = $book->author;
             $this->publisher = $book->publisher;
             $this->publication_year = (string) $book->publication_year;
-            $this->stock = (string) $book->stock;
             $this->description = $book->description ?? '';
 
             $this->resetValidation();
@@ -186,37 +173,30 @@ new class extends Component
                 'user_id' => auth()->id(),
             ]);
 
-            session()->flash(
-                'error',
-                __('messages.books.not_found')
-            );
+            session()->flash('error', __('messages.books.not_found'));
         }
     }
 
-    // UPDATE BOOK
     public function update(): void
     {
-        $book = Book::findOrFail($this->selectedBookId);
-
         $validated = $this->validate([
             'category_id' => 'required|exists:categories,id',
             'title' => 'required|string|max:255',
             'author' => 'required|string|max:150',
             'publisher' => 'required|string|max:150',
             'publication_year' => 'required|integer|min:1000|max:' . date('Y'),
-            'stock' => 'required|integer|min:0',
             'description' => 'nullable|string',
         ], [], $this->attributeNames());
 
-        DB::beginTransaction();
-
         try {
-            $book = Book::lockForUpdate()
-                ->findOrFail($this->selectedBookId);
+            DB::transaction(function () use ($validated) {
+                $book = Book::query()
+                    ->where('is_catalogued', true)
+                    ->lockForUpdate()
+                    ->findOrFail($this->selectedBookId);
 
-            $book->update($validated);
-
-            DB::commit();
+                $book->update($validated);
+            });
 
             $this->reset([
                 'category_id',
@@ -229,44 +209,31 @@ new class extends Component
                 'showEditModal',
             ]);
 
-            $this->stock = '0';
-
             session()->flash(
                 'success',
                 __('messages.books.updated_success')
             );
 
         } catch (QueryException $e) {
-            DB::rollBack();
-
             Log::error('Database error while updating book.', [
                 'message' => $e->getMessage(),
                 'book_id' => $this->selectedBookId,
                 'user_id' => auth()->id(),
             ]);
 
-            session()->flash(
-                'error',
-                __('messages.books.operation_failed')
-            );
+            session()->flash('error', __('messages.books.operation_failed'));
 
         } catch (\Throwable $e) {
-            DB::rollBack();
-
             Log::error('Unexpected error while updating book.', [
                 'message' => $e->getMessage(),
                 'book_id' => $this->selectedBookId,
                 'user_id' => auth()->id(),
             ]);
 
-            session()->flash(
-                'error',
-                __('messages.books.operation_failed')
-            );
+            session()->flash('error', __('messages.books.operation_failed'));
         }
     }
 
-    // CONFIRM DELETE
     public function confirmDelete(int $id): void
     {
         $this->selectedBookId = $id;
@@ -279,23 +246,24 @@ new class extends Component
     public function delete(): void
     {
         if (! $this->selectedBookId) {
-            session()->flash(
-                'error',
-                __('messages.books.not_found')
-            );
+            session()->flash('error', __('messages.books.not_found'));
 
             return;
         }
 
-        DB::beginTransaction();
-
         try {
-            $book = Book::lockForUpdate()
-                ->findOrFail($this->selectedBookId);
+            DB::transaction(function () {
+                $book = Book::query()
+                    ->where('is_catalogued', true)
+                    ->lockForUpdate()
+                    ->findOrFail($this->selectedBookId);
 
-            $book->delete();
+                if ($book->items()->exists()) {
+                    throw new \RuntimeException('Book has physical items.');
+                }
 
-            DB::commit();
+                $book->delete();
+            });
 
             $this->reset([
                 'selectedBookId',
@@ -310,32 +278,22 @@ new class extends Component
             $this->resetPage();
 
         } catch (QueryException $e) {
-            DB::rollBack();
-
             Log::error('Database error while deleting book.', [
                 'message' => $e->getMessage(),
                 'book_id' => $this->selectedBookId,
                 'user_id' => auth()->id(),
             ]);
 
-            session()->flash(
-                'error',
-                __('messages.books.operation_failed')
-            );
+            session()->flash('error', __('messages.books.operation_failed'));
 
         } catch (\Throwable $e) {
-            DB::rollBack();
-
             Log::error('Unexpected error while deleting book.', [
                 'message' => $e->getMessage(),
                 'book_id' => $this->selectedBookId,
                 'user_id' => auth()->id(),
             ]);
 
-            session()->flash(
-                'error',
-                __('messages.books.operation_failed')
-            );
+            session()->flash('error', __('messages.books.operation_failed'));
         }
     }
 };
@@ -357,17 +315,29 @@ new class extends Component
         </flux:callout>
     @endif
 
-    {{-- Toolbar: search + filter (kiri), tombol tambah (kanan) --}}
+    @if (session()->has('error'))
+        <flux:callout variant="danger" icon="x-circle">
+            {{ session('error') }}
+        </flux:callout>
+    @endif
+
+    {{-- Toolbar --}}
     <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
             <div style="width:288px; max-width:100%;">
-                <flux:input wire:model.live.debounce.300ms="search"
-                    :placeholder="__('messages.books.search_placeholder')" icon="magnifying-glass" clearable />
+                <flux:input
+                    wire:model.live.debounce.300ms="search"
+                    :placeholder="__('messages.books.search_placeholder')"
+                    icon="magnifying-glass"
+                    clearable
+                />
             </div>
 
             <div style="width:208px; max-width:100%;">
                 <flux:select wire:model.live="categoryFilter">
-                    <flux:select.option value="">{{ __('messages.books.all_categories') }}</flux:select.option>
+                    <flux:select.option value="">
+                        {{ __('messages.books.all_categories') }}
+                    </flux:select.option>
 
                     @foreach ($categories as $category)
                         <flux:select.option value="{{ $category->id }}">
@@ -389,17 +359,25 @@ new class extends Component
     <flux:modal wire:model="showCreateModal" class="md:w-2xl">
         <form wire:submit="save" class="space-y-6">
             <div>
-                <flux:heading size="lg">{{ __('messages.books.add_title') }}</flux:heading>
+                <flux:heading size="lg">
+                    {{ __('messages.books.add_title') }}
+                </flux:heading>
                 <flux:text class="mt-1">
                     {{ __('messages.books.add_subtitle') }}
                 </flux:text>
             </div>
 
-            <flux:input :label="__('messages.books.book_title')" wire:model="title"
-                :placeholder="__('messages.books.book_title_placeholder')" />
+            <flux:input
+                :label="__('messages.books.book_title')"
+                wire:model="title"
+                :placeholder="__('messages.books.book_title_placeholder')"
+            />
 
-            <flux:select :label="__('messages.books.category')" wire:model="category_id"
-                :placeholder="__('messages.books.category_placeholder')">
+            <flux:select
+                :label="__('messages.books.category')"
+                wire:model="category_id"
+                :placeholder="__('messages.books.category_placeholder')"
+            >
                 @foreach ($categories as $category)
                     <flux:select.option value="{{ $category->id }}">
                         {{ $category->name }}
@@ -408,23 +386,39 @@ new class extends Component
             </flux:select>
 
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px;">
-                <flux:input :label="__('messages.books.author')" wire:model="author"
-                    :placeholder="__('messages.books.author_placeholder')" />
-                <flux:input :label="__('messages.books.publisher')" wire:model="publisher"
-                    :placeholder="__('messages.books.publisher_placeholder')" />
+                <flux:input
+                    :label="__('messages.books.author')"
+                    wire:model="author"
+                    :placeholder="__('messages.books.author_placeholder')"
+                />
+
+                <flux:input
+                    :label="__('messages.books.publisher')"
+                    wire:model="publisher"
+                    :placeholder="__('messages.books.publisher_placeholder')"
+                />
             </div>
 
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px;">
-                <flux:input :label="__('messages.books.year')" type="number" wire:model="publication_year"
-                    placeholder="2024" />
-                <flux:input :label="__('messages.books.stock')" type="number" min="0" wire:model="stock" />
-            </div>
+            <flux:input
+                :label="__('messages.books.year')"
+                type="number"
+                wire:model="publication_year"
+                placeholder="2024"
+            />
 
-            <flux:textarea :label="__('messages.books.description_optional')" wire:model="description"
-                rows="3" :placeholder="__('messages.books.description_placeholder')" />
+            <flux:textarea
+                :label="__('messages.books.description_optional')"
+                wire:model="description"
+                rows="3"
+                :placeholder="__('messages.books.description_placeholder')"
+            />
 
             <div class="flex justify-end gap-2">
-                <flux:button type="button" variant="ghost" wire:click="$set('showCreateModal', false)">
+                <flux:button
+                    type="button"
+                    variant="ghost"
+                    wire:click="$set('showCreateModal', false)"
+                >
                     {{ __('messages.common.cancel') }}
                 </flux:button>
 
@@ -439,17 +433,25 @@ new class extends Component
     <flux:modal wire:model="showEditModal" class="md:w-2xl">
         <form wire:submit="update" class="space-y-6">
             <div>
-                <flux:heading size="lg">{{ __('messages.books.edit_title') }}</flux:heading>
+                <flux:heading size="lg">
+                    {{ __('messages.books.edit_title') }}
+                </flux:heading>
                 <flux:text class="mt-1">
                     {{ __('messages.books.edit_subtitle') }}
                 </flux:text>
             </div>
 
-            <flux:input :label="__('messages.books.book_title')" wire:model="title"
-                :placeholder="__('messages.books.book_title_placeholder')" />
+            <flux:input
+                :label="__('messages.books.book_title')"
+                wire:model="title"
+                :placeholder="__('messages.books.book_title_placeholder')"
+            />
 
-            <flux:select :label="__('messages.books.category')" wire:model="category_id"
-                :placeholder="__('messages.books.category_placeholder')">
+            <flux:select
+                :label="__('messages.books.category')"
+                wire:model="category_id"
+                :placeholder="__('messages.books.category_placeholder')"
+            >
                 @foreach ($categories as $category)
                     <flux:select.option value="{{ $category->id }}">
                         {{ $category->name }}
@@ -458,23 +460,39 @@ new class extends Component
             </flux:select>
 
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px;">
-                <flux:input :label="__('messages.books.author')" wire:model="author"
-                    :placeholder="__('messages.books.author_placeholder')" />
-                <flux:input :label="__('messages.books.publisher')" wire:model="publisher"
-                    :placeholder="__('messages.books.publisher_placeholder')" />
+                <flux:input
+                    :label="__('messages.books.author')"
+                    wire:model="author"
+                    :placeholder="__('messages.books.author_placeholder')"
+                />
+
+                <flux:input
+                    :label="__('messages.books.publisher')"
+                    wire:model="publisher"
+                    :placeholder="__('messages.books.publisher_placeholder')"
+                />
             </div>
 
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px;">
-                <flux:input :label="__('messages.books.year')" type="number" wire:model="publication_year"
-                    placeholder="2024" />
-                <flux:input :label="__('messages.books.stock')" type="number" min="0" wire:model="stock" />
-            </div>
+            <flux:input
+                :label="__('messages.books.year')"
+                type="number"
+                wire:model="publication_year"
+                placeholder="2024"
+            />
 
-            <flux:textarea :label="__('messages.books.description_optional')" wire:model="description"
-                rows="3" :placeholder="__('messages.books.description_placeholder')" />
+            <flux:textarea
+                :label="__('messages.books.description_optional')"
+                wire:model="description"
+                rows="3"
+                :placeholder="__('messages.books.description_placeholder')"
+            />
 
             <div class="flex justify-end gap-2">
-                <flux:button type="button" variant="ghost" wire:click="$set('showEditModal', false)">
+                <flux:button
+                    type="button"
+                    variant="ghost"
+                    wire:click="$set('showEditModal', false)"
+                >
                     {{ __('messages.common.cancel') }}
                 </flux:button>
 
@@ -493,7 +511,9 @@ new class extends Component
                     <flux:icon.trash class="size-5 text-red-600 dark:text-red-400" />
                 </div>
 
-                <flux:heading size="lg">{{ __('messages.books.delete_title') }}</flux:heading>
+                <flux:heading size="lg">
+                    {{ __('messages.books.delete_title') }}
+                </flux:heading>
 
                 <flux:text class="mt-2">
                     {{ __('messages.books.delete_confirm') }}
@@ -501,7 +521,10 @@ new class extends Component
             </div>
 
             <div class="flex justify-end gap-2">
-                <flux:button variant="ghost" wire:click="$set('showDeleteModal', false)">
+                <flux:button
+                    variant="ghost"
+                    wire:click="$set('showDeleteModal', false)"
+                >
                     {{ __('messages.common.cancel') }}
                 </flux:button>
 
@@ -516,13 +539,34 @@ new class extends Component
     <div class="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-700">
         <flux:table>
             <flux:table.columns>
-                <flux:table.column style="padding-left:1.5rem;">{{ __('messages.common.number') }}</flux:table.column>
-                <flux:table.column>{{ __('messages.books.col_title') }}</flux:table.column>
-                <flux:table.column>{{ __('messages.books.col_category') }}</flux:table.column>
-                <flux:table.column>{{ __('messages.books.col_author') }}</flux:table.column>
-                <flux:table.column>{{ __('messages.books.col_publisher') }}</flux:table.column>
-                <flux:table.column>{{ __('messages.books.col_year') }}</flux:table.column>
-                <flux:table.column>{{ __('messages.books.col_stock') }}</flux:table.column>
+                <flux:table.column style="padding-left:1.5rem;">
+                    {{ __('messages.common.number') }}
+                </flux:table.column>
+
+                <flux:table.column>
+                    {{ __('messages.books.col_title') }}
+                </flux:table.column>
+
+                <flux:table.column>
+                    {{ __('messages.books.col_category') }}
+                </flux:table.column>
+
+                <flux:table.column>
+                    {{ __('messages.books.col_author') }}
+                </flux:table.column>
+
+                <flux:table.column>
+                    {{ __('messages.books.col_publisher') }}
+                </flux:table.column>
+
+                <flux:table.column>
+                    {{ __('messages.books.col_year') }}
+                </flux:table.column>
+
+                <flux:table.column>
+                    {{ __('messages.books.col_stock') }}
+                </flux:table.column>
+
                 <flux:table.column align="end" style="padding-right:1.5rem;">
                     {{ __('messages.common.actions') }}
                 </flux:table.column>
@@ -556,20 +600,31 @@ new class extends Component
                         </flux:table.cell>
 
                         <flux:table.cell>
-                            <flux:badge size="sm" :color="$book->stock > 0 ? 'green' : 'red'">
-                                {{ $book->stock }}
+                            <flux:badge
+                                size="sm"
+                                :color="$book->available_stock > 0 ? 'green' : 'red'"
+                            >
+                                {{ $book->available_stock }}
                             </flux:badge>
                         </flux:table.cell>
 
                         <flux:table.cell align="end" style="padding-right:1.5rem;">
                             <div class="flex items-center justify-end gap-2">
-                                <flux:button size="sm" variant="ghost" icon="pencil"
+                                <flux:button
+                                    size="sm"
+                                    variant="ghost"
+                                    icon="pencil"
                                     wire:click="edit({{ $book->id }})"
-                                    :tooltip="__('messages.books.edit_tooltip')" />
+                                    :tooltip="__('messages.books.edit_tooltip')"
+                                />
 
-                                <flux:button size="sm" variant="ghost" icon="trash"
+                                <flux:button
+                                    size="sm"
+                                    variant="ghost"
+                                    icon="trash"
                                     wire:click="confirmDelete({{ $book->id }})"
-                                    :tooltip="__('messages.books.delete_tooltip')" />
+                                    :tooltip="__('messages.books.delete_tooltip')"
+                                />
                             </div>
                         </flux:table.cell>
                     </flux:table.row>

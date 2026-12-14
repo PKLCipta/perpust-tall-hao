@@ -40,7 +40,6 @@ new class extends Component {
                 ->when($this->statusFilter !== '', function ($query) {
                     $query->where('status', $this->statusFilter);
                 })
-                ->latest()
                 ->orderBy('id')
                 ->paginate(10),
         ];

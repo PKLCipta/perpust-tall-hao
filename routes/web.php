@@ -45,6 +45,9 @@ Route::middleware(['auth', 'verified', 'role:admin'])
         Route::livewire('/books', 'admin.books.index')
             ->name('books.index');
 
+        Route::livewire('/inventory', 'admin.inventory.index')
+            ->name('inventory.index');
+
         Route::livewire('/loans', 'admin.loans.index')
             ->name('loans.index');
         Route::livewire('/activity-logs', 'admin.activity-logs.index')

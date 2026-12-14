@@ -2,8 +2,11 @@
 <?php
 
 use App\Models\Book;
+use App\Models\BookBatch;
+use App\Models\BookItem;
 use App\Models\Category;
 use App\Models\Loan;
+use App\Models\LoanItem;
 use App\Models\User;
 use Livewire\Livewire;
 
@@ -13,7 +16,7 @@ function createBookForPetugasLoanTest(int $stock = 10): Book
         'name' => 'Kategori Petugas',
     ]);
 
-    return Book::create([
+    $book = Book::create([
         'category_id' => $category->id,
         'title' => 'Belajar Laravel',
         'author' => 'John Doe',
@@ -21,6 +24,27 @@ function createBookForPetugasLoanTest(int $stock = 10): Book
         'publication_year' => 2025,
         'stock' => $stock,
     ]);
+
+    if ($stock > 0) {
+        $batch = BookBatch::create([
+            'book_id' => $book->id,
+            'batch_code' => 'TEST-' . $book->id,
+            'quantity' => $stock,
+            'notes' => 'Data pengujian.',
+        ]);
+
+        for ($i = 1; $i <= $stock; $i++) {
+            BookItem::create([
+                'book_id' => $book->id,
+                'book_batch_id' => $batch->id,
+                'barcode' => 'TEST-' . $book->id . '-' . $i,
+                'condition' => BookItem::CONDITION_GOOD,
+                'status' => BookItem::STATUS_AVAILABLE,
+            ]);
+        }
+    }
+
+    return $book;
 }
 
 function createLoanForPetugasTest(
@@ -30,7 +54,7 @@ function createLoanForPetugasTest(
     int $quantity = 2,
     ?string $dueDate = '2026-12-08',
 ): Loan {
-    return Loan::create([
+    $loan = Loan::create([
         'user_id' => $borrower->id,
         'book_id' => $book->id,
         'quantity' => $quantity,
@@ -38,6 +62,28 @@ function createLoanForPetugasTest(
         'due_date' => $dueDate,
         'status' => $status,
     ]);
+
+    if (in_array($status, ['approved', 'return_requested'], true)) {
+        $bookItems = BookItem::query()
+            ->where('book_id', $book->id)
+            ->where('status', BookItem::STATUS_AVAILABLE)
+            ->orderBy('id')
+            ->limit($quantity)
+            ->get();
+
+        foreach ($bookItems as $bookItem) {
+            $bookItem->update([
+                'status' => BookItem::STATUS_BORROWED,
+            ]);
+
+            LoanItem::create([
+                'loan_id' => $loan->id,
+                'book_item_id' => $bookItem->id,
+            ]);
+        }
+    }
+
+    return $loan;
 }
 
 test('petugas can view loan list', function () {
@@ -114,7 +160,7 @@ test('petugas can filter loans by status', function () {
         ->assertDontSee('Peminjam Approved');
 });
 
-test('petugas can approve pending loan and book stock is reduced', function () {
+test('petugas can approve pending loan and allocate book items', function () {
     $petugas = User::factory()->create([
         'role' => User::ROLE_PETUGAS,
     ]);
@@ -145,13 +191,27 @@ test('petugas can approve pending loan and book stock is reduced', function () {
         'due_date' => '2026-12-23 00:00:00',
     ]);
 
-    $this->assertDatabaseHas('books', [
-        'id' => $book->id,
-        'stock' => 8,
-    ]);
+    $this->assertSame(
+        2,
+        BookItem::where('book_id', $book->id)
+            ->where('status', BookItem::STATUS_BORROWED)
+            ->count()
+    );
+
+    $this->assertSame(
+        8,
+        BookItem::where('book_id', $book->id)
+            ->where('status', BookItem::STATUS_AVAILABLE)
+            ->count()
+    );
+
+    $this->assertSame(
+        2,
+        LoanItem::where('loan_id', $loan->id)->count()
+    );
 });
 
-test('petugas cannot approve loan when book stock is insufficient', function () {
+test('petugas cannot approve loan when book items are insufficient', function () {
     $petugas = User::factory()->create([
         'role' => User::ROLE_PETUGAS,
     ]);
@@ -178,10 +238,17 @@ test('petugas cannot approve loan when book stock is insufficient', function () 
         'status' => 'pending',
     ]);
 
-    $this->assertDatabaseHas('books', [
-        'id' => $book->id,
-        'stock' => 1,
-    ]);
+    $this->assertSame(
+        1,
+        BookItem::where('book_id', $book->id)
+            ->where('status', BookItem::STATUS_AVAILABLE)
+            ->count()
+    );
+
+    $this->assertSame(
+        0,
+        LoanItem::where('loan_id', $loan->id)->count()
+    );
 });
 
 test('petugas can reject pending loan', function () {
@@ -210,10 +277,12 @@ test('petugas can reject pending loan', function () {
         'status' => 'rejected',
     ]);
 
-    $this->assertDatabaseHas('books', [
-        'id' => $book->id,
-        'stock' => 10,
-    ]);
+    $this->assertSame(
+        10,
+        BookItem::where('book_id', $book->id)
+            ->where('status', BookItem::STATUS_AVAILABLE)
+            ->count()
+    );
 });
 
 test('petugas can confirm book return and calculate fine', function () {
@@ -248,10 +317,26 @@ test('petugas can confirm book return and calculate fine', function () {
         'fine_amount' => 4000,
     ]);
 
-    $this->assertDatabaseHas('books', [
-        'id' => $book->id,
-        'stock' => 10,
-    ]);
+    $this->assertSame(
+        8,
+        BookItem::where('book_id', $book->id)
+            ->where('status', BookItem::STATUS_AVAILABLE)
+            ->count()
+    );
+
+    $this->assertSame(
+        0,
+        BookItem::where('book_id', $book->id)
+            ->where('status', BookItem::STATUS_BORROWED)
+            ->count()
+    );
+
+    $this->assertSame(
+        2,
+        LoanItem::where('loan_id', $loan->id)
+            ->whereNotNull('returned_at')
+            ->count()
+    );
 });
 
 test('petugas cannot confirm return when loan is not return requested', function () {
@@ -281,10 +366,19 @@ test('petugas cannot confirm return when loan is not return requested', function
         'status' => 'approved',
     ]);
 
-    $this->assertDatabaseHas('books', [
-        'id' => $book->id,
-        'stock' => 8,
-    ]);
+    $this->assertSame(
+        2,
+        BookItem::where('book_id', $book->id)
+            ->where('status', BookItem::STATUS_BORROWED)
+            ->count()
+    );
+
+    $this->assertSame(
+        0,
+        LoanItem::where('loan_id', $loan->id)
+            ->whereNotNull('returned_at')
+            ->count()
+    );
 });
 
 test('admin cannot access petugas loan page', function () {

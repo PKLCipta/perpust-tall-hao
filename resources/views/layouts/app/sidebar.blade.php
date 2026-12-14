@@ -74,6 +74,16 @@
                             {{ __('messages.book_collection') }}
                         </flux:sidebar.item>
 
+                        {{-- Inventaris khusus Admin --}}
+                        <flux:sidebar.item
+                            icon="archive-box"
+                            :href="route('admin.inventory.index')"
+                            :current="request()->routeIs('admin.inventory.*')"
+                            wire:navigate
+                        >
+                            Inventaris
+                        </flux:sidebar.item>
+
                         <flux:sidebar.item
                             icon="clipboard-document-check"
                             :href="route('admin.loans.index')"
@@ -101,6 +111,7 @@
                         >
                             Analitik & Laporan
                         </flux:sidebar.item>
+
                     @endif
                 @endauth
 
@@ -132,8 +143,9 @@
                             :current="request()->routeIs('petugas.analytics')"
                             wire:navigate
                         >
-                            Analitik & Laporan
+                            Analitik
                         </flux:sidebar.item>
+
                     @endif
                 @endauth
 
@@ -166,7 +178,6 @@
         </flux:sidebar.nav>
 
         <flux:spacer />
-       
 
         {{-- Pilihan Bahasa Desktop --}}
         <flux:dropdown position="top" align="start">

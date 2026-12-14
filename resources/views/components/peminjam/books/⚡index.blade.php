@@ -37,7 +37,11 @@ new class extends Component
     {
         return [
             'books' => Book::query()
+                ->where('is_catalogued', true)
                 ->with('category')
+                ->withCount([
+                    'items as available_stock' => fn ($query) => $query->where('status', 'available'),
+                ])
                 ->when($this->search !== '', function ($query) {
                     $query->where(function ($q) {
                         $q->where('title', 'like', "%{$this->search}%")
@@ -54,7 +58,13 @@ new class extends Component
             'categories' => Category::orderBy('name')->get(),
 
             'selectedBook' => $this->selectedBookId
-                ? Book::with('category')->find($this->selectedBookId)
+                ? Book::query()
+                    ->where('is_catalogued', true)
+                    ->with('category')
+                    ->withCount([
+                        'items as available_stock' => fn ($query) => $query->where('status', 'available'),
+                    ])
+                    ->find($this->selectedBookId)
                 : null,
         ];
     }
@@ -84,9 +94,14 @@ new class extends Component
             return;
         }
 
-        $book = Book::findOrFail($bookId);
+        $book = Book::query()
+            ->where('is_catalogued', true)
+            ->withCount([
+                'items as available_stock' => fn ($query) => $query->where('status', 'available'),
+            ])
+            ->findOrFail($bookId);
 
-        if ($book->stock < 1) {
+        if ($book->available_stock < 1) {
             session()->flash('error', __('messages.stock_empty_message'));
 
             return;
@@ -130,16 +145,21 @@ new class extends Component
 
         DB::transaction(function () use ($user) {
             $book = Book::whereKey($this->selectedBookId)
+                ->where('is_catalogued', true)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($book->stock < 1) {
+            $availableStock = $book->items()
+                ->where('status', 'available')
+                ->count();
+
+            if ($availableStock < 1) {
                 throw ValidationException::withMessages([
                     'quantity' => __('messages.stock_empty_message'),
                 ]);
             }
 
-            if ($this->quantity > $book->stock) {
+            if ($this->quantity > $availableStock) {
                 throw ValidationException::withMessages([
                     'quantity' => __('messages.insufficient_stock'),
                 ]);
@@ -258,7 +278,7 @@ new class extends Component
                 class="group flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-md dark:border-zinc-700 dark:bg-zinc-900"
             >
 
-                {{-- Sampul Buku dari Picsum Photos --}}
+                {{-- Sampul Buku --}}
                 <div
                     class="overflow-hidden bg-zinc-100 dark:bg-zinc-800"
                     style="height:192px;"
@@ -281,7 +301,7 @@ new class extends Component
                             {{ $book->category?->name ?? __('messages.no_category') }}
                         </flux:badge>
 
-                        @if ($book->stock > 0)
+                        @if ($book->available_stock > 0)
 
                             <flux:badge size="sm" color="green">
                                 {{ __('messages.available') }}
@@ -339,7 +359,7 @@ new class extends Component
                             </span>
 
                             <span class="font-semibold">
-                                {{ $book->stock }}
+                                {{ $book->available_stock }}
                             </span>
                         </div>
 
@@ -348,7 +368,7 @@ new class extends Component
                     {{-- Tombol Peminjaman --}}
                     <div class="mt-auto border-t border-zinc-200 pt-3 dark:border-zinc-700">
 
-                        @if ($book->stock > 0)
+                        @if ($book->available_stock > 0)
 
                             <flux:button
                                 wire:click="openBorrowModal({{ $book->id }})"
@@ -467,7 +487,7 @@ new class extends Component
 
                         <p class="mt-2 text-sm">
                             {{ __('messages.stock_available') }}:
-                            {{ $selectedBook->stock }}
+                            {{ $selectedBook->available_stock }}
                         </p>
 
                     </div>

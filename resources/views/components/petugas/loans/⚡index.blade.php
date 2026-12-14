@@ -3,6 +3,8 @@
 
 use App\Models\Loan;
 use App\Models\Book;
+use App\Models\BookItem;
+use App\Models\LoanItem;
 use Livewire\Component;
 use Livewire\WithPagination;
 use Illuminate\Support\Facades\DB;
@@ -53,72 +55,91 @@ new class extends Component {
     /**
      * Menyetujui peminjaman.
      */
-    public function approve(int $id): void
-    {
-        DB::beginTransaction();
 
-        try {
-            $loan = Loan::with(['user', 'book'])
-                ->whereKey($id)
-                ->lockForUpdate()
-                ->firstOrFail();
+public function approve(int $id): void
+{
+    DB::beginTransaction();
 
-            if ($loan->status !== 'pending') {
-                throw ValidationException::withMessages([
-                    'approval' => __('messages.loan_already_processed'),
-                ]);
-            }
+    try {
+        $loan = Loan::with(['user', 'book'])
+            ->whereKey($id)
+            ->lockForUpdate()
+            ->firstOrFail();
 
-            $book = Book::whereKey($loan->book_id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            if ($book->stock < $loan->quantity) {
-                throw ValidationException::withMessages([
-                    'approval' => __('messages.insufficient_book_stock'),
-                ]);
-            }
-
-            $book->decrement('stock', $loan->quantity);
-
-            $loan->update([
-                'status' => 'approved',
-                'loan_date' => now()->toDateString(),
-                'due_date' => now()->addDays(14)->toDateString(),
+        if ($loan->status !== 'pending') {
+            throw ValidationException::withMessages([
+                'approval' => __('messages.loan_already_processed'),
             ]);
-
-            activity()
-                ->causedBy(auth()->user())
-                ->performedOn($loan)
-                ->event('approved')
-                ->log(
-                    auth()->user()->name . ' menyetujui peminjaman buku "' .
-                    $book->title . '" oleh ' . $loan->user->name
-                );
-
-            DB::commit();
-
-            session()->flash('success', __('messages.loan_approved_success'));
-
-        } catch (ValidationException $e) {
-            DB::rollBack();
-
-            throw $e;
-
-        } catch (\Throwable $e) {
-            DB::rollBack();
-
-            Log::error('Gagal menyetujui peminjaman.', [
-                'loan_id' => $id,
-                'user_id' => auth()->id(),
-                'message' => $e->getMessage(),
-                'file' => $e->getFile(),
-                'line' => $e->getLine(),
-            ]);
-
-            session()->flash('error', __('messages.loan_operation_failed'));
         }
+
+        $book = Book::whereKey($loan->book_id)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        $bookItems = BookItem::query()
+            ->where('book_id', $book->id)
+            ->where('status', BookItem::STATUS_AVAILABLE)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->limit($loan->quantity)
+            ->get();
+
+        if ($bookItems->count() < $loan->quantity) {
+            throw ValidationException::withMessages([
+                'approval' => __('messages.insufficient_book_stock'),
+            ]);
+        }
+
+        foreach ($bookItems as $bookItem) {
+            $bookItem->update([
+                'status' => BookItem::STATUS_BORROWED,
+            ]);
+
+            LoanItem::create([
+                'loan_id' => $loan->id,
+                'book_item_id' => $bookItem->id,
+            ]);
+        }
+
+        $loan->update([
+            'status' => 'approved',
+            'loan_date' => now()->toDateString(),
+            'due_date' => now()->addDays(14)->toDateString(),
+        ]);
+
+        activity()
+            ->causedBy(auth()->user())
+            ->performedOn($loan)
+            ->event('approved')
+            ->log(
+                auth()->user()->name . ' menyetujui peminjaman buku "' .
+                $book->title . '" oleh ' . $loan->user->name
+            );
+
+        DB::commit();
+
+        session()->flash('success', __('messages.loan_approved_success'));
+
+    } catch (ValidationException $e) {
+        DB::rollBack();
+
+        throw $e;
+
+    } catch (\Throwable $e) {
+        DB::rollBack();
+
+        Log::error('Gagal menyetujui peminjaman.', [
+            'loan_id' => $id,
+            'user_id' => auth()->id(),
+            'message' => $e->getMessage(),
+            'file' => $e->getFile(),
+            'line' => $e->getLine(),
+        ]);
+
+        session()->flash('error', __('messages.loan_operation_failed'));
     }
+}
+
 
     /**
      * Menolak peminjaman.
@@ -179,89 +200,112 @@ new class extends Component {
     /**
      * Mengonfirmasi pengembalian buku.
      */
-    public function returnBook(int $id): void
-    {
-        DB::beginTransaction();
 
-        try {
-            $loan = Loan::with(['user', 'book'])
-                ->whereKey($id)
-                ->lockForUpdate()
-                ->firstOrFail();
+public function returnBook(int $id): void
+{
+    DB::beginTransaction();
 
-            if ($loan->status !== 'return_requested') {
-                throw ValidationException::withMessages([
-                    'return' => __('messages.invalid_return_request'),
-                ]);
-            }
+    try {
+        $loan = Loan::with(['user', 'book'])
+            ->whereKey($id)
+            ->lockForUpdate()
+            ->firstOrFail();
 
-            $book = Book::whereKey($loan->book_id)
-                ->lockForUpdate()
-                ->firstOrFail();
+        if ($loan->status !== 'return_requested') {
+            throw ValidationException::withMessages([
+                'return' => __('messages.invalid_return_request'),
+            ]);
+        }
 
-            $today = now()->startOfDay();
+        $today = now()->startOfDay();
 
-            if (!$loan->due_date) {
-                throw ValidationException::withMessages([
-                    'return' => __('messages.invalid_return_request'),
-                ]);
-            }
+        if (! $loan->due_date) {
+            throw ValidationException::withMessages([
+                'return' => __('messages.invalid_return_request'),
+            ]);
+        }
 
-            $dueDate = $loan->due_date->copy()->startOfDay();
+        $dueDate = $loan->due_date->copy()->startOfDay();
 
-            $lateDays = max(
-                0,
-                (int) $dueDate->diffInDays($today, false)
+        $lateDays = max(
+            0,
+            (int) $dueDate->diffInDays($today, false)
+        );
+
+        $fineAmount = $lateDays * 2000;
+
+        $loanItems = LoanItem::query()
+            ->where('loan_id', $loan->id)
+            ->with('bookItem')
+            ->lockForUpdate()
+            ->get();
+
+        if (
+            $loanItems->count() !== $loan->quantity ||
+            $loanItems->contains(
+                fn ($item) => $item->bookItem->status !== BookItem::STATUS_BORROWED
+            )
+        ) {
+            throw ValidationException::withMessages([
+                'return' => __('messages.invalid_return_request'),
+            ]);
+        }
+
+        foreach ($loanItems as $loanItem) {
+            $loanItem->bookItem->update([
+                'status' => BookItem::STATUS_AVAILABLE,
+            ]);
+
+            $loanItem->update([
+                'returned_at' => now(),
+            ]);
+        }
+
+        $loan->update([
+            'status' => 'returned',
+            'return_date' => $today->toDateString(),
+            'fine_amount' => $fineAmount,
+        ]);
+
+        activity()
+            ->causedBy(auth()->user())
+            ->performedOn($loan)
+            ->event('returned')
+            ->withProperties([
+                'book_title' => $loan->book->title,
+                'borrower' => $loan->user->name,
+                'fine_amount' => $fineAmount,
+            ])
+            ->log(
+                auth()->user()->name . ' mengonfirmasi pengembalian buku "' .
+                $loan->book->title . '" dari ' . $loan->user->name .
+                '. Denda: Rp' . number_format($fineAmount, 0, ',', '.')
             );
 
-            $fineAmount = $lateDays * 2000;
+        DB::commit();
 
-            $book->increment('stock', $loan->quantity);
+        session()->flash('success', __('messages.return_confirmed_success'));
 
-            $loan->update([
-                'status' => 'returned',
-                'return_date' => $today->toDateString(),
-                'fine_amount' => $fineAmount,
-            ]);
+    } catch (ValidationException $e) {
+        DB::rollBack();
 
-            activity()
-                ->causedBy(auth()->user())
-                ->performedOn($loan)
-                ->event('returned')
-                ->withProperties([
-                    'book_title' => $book->title,
-                    'borrower' => $loan->user->name,
-                    'fine_amount' => $fineAmount,
-                ])
-                ->log(
-                    auth()->user()->name . ' mengonfirmasi pengembalian buku "' .
-                    $book->title . '" dari ' . $loan->user->name .
-                    '. Denda: Rp' . number_format($fineAmount, 0, ',', '.')
-                );
+        throw $e;
 
-            DB::commit();
+    } catch (\Throwable $e) {
+        DB::rollBack();
 
-            session()->flash('success', __('messages.return_confirmed_success'));
+        Log::error('Gagal mengonfirmasi pengembalian buku.', [
+            'loan_id' => $id,
+            'user_id' => auth()->id(),
+            'message' => $e->getMessage(),
+            'file' => $e->getFile(),
+            'line' => $e->getLine(),
+        ]);
 
-        } catch (ValidationException $e) {
-            DB::rollBack();
-
-            throw $e;
-
-        } catch (\Throwable $e) {
-            DB::rollBack();
-
-            Log::error('Gagal mengonfirmasi pengembalian buku.', [
-                'loan_id' => $id,
-                'user_id' => auth()->id(),
-                'message' => $e->getMessage(),
-                'file' => $e->getFile(),
-                'line' => $e->getLine(),
-            ]);
-
-            session()->flash('error', __('messages.loan_operation_failed'));
-        }
+        session()->flash('error', __('messages.loan_operation_failed'));
     }
+}
+
 };
 ?>
 
