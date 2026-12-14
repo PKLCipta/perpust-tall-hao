@@ -3,9 +3,8 @@
 namespace Database\Factories;
 
 use App\Models\Book;
-use App\Models\Category;
 use App\Models\BookItem;
-use App\Models\LoanItem;
+use App\Models\Category;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -38,29 +37,29 @@ class BookFactory extends Factory
     }
 
     public function configure(): static
-{
-    return $this->afterCreating(function (Book $book) {
-        if ($book->stock < 1) {
-            return;
-        }
+    {
+        return $this->afterCreating(function (Book $book) {
+            if ($book->stock < 1) {
+                return;
+            }
 
-        $batch = BookBatch::create([
-            'book_id' => $book->id,
-            'batch_code' => 'FACTORY-' . $book->id,
-            'procurement_date' => now()->toDateString(),
-            'quantity' => $book->stock,
-            'notes' => 'Data factory pengujian.',
-        ]);
-
-        for ($i = 1; $i <= $book->stock; $i++) {
-            BookItem::create([
+            $batch = BookBatch::create([
                 'book_id' => $book->id,
-                'book_batch_id' => $batch->id,
-                'barcode' => 'FACTORY-' . $book->id . '-' . $i,
-                'condition' => BookItem::CONDITION_GOOD,
-                'status' => BookItem::STATUS_AVAILABLE,
+                'batch_code' => 'FACTORY-'.$book->id,
+                'procurement_date' => now()->toDateString(),
+                'quantity' => $book->stock,
+                'notes' => 'Data factory pengujian.',
             ]);
-        }
-    });
-}
+
+            for ($i = 1; $i <= $book->stock; $i++) {
+                BookItem::create([
+                    'book_id' => $book->id,
+                    'book_batch_id' => $batch->id,
+                    'barcode' => 'FACTORY-'.$book->id.'-'.$i,
+                    'condition' => BookItem::CONDITION_GOOD,
+                    'status' => BookItem::STATUS_AVAILABLE,
+                ]);
+            }
+        });
+    }
 }

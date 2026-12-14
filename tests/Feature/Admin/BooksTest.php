@@ -22,7 +22,7 @@ function createBookForAdminTest(Category $category, int $stock = 0): Book
     if ($stock > 0) {
         $batch = BookBatch::create([
             'book_id' => $book->id,
-            'batch_code' => 'TEST-' . $book->id,
+            'batch_code' => 'TEST-'.$book->id,
             'procurement_date' => now()->toDateString(),
             'quantity' => $stock,
             'notes' => 'Data pengujian',

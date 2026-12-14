@@ -28,7 +28,7 @@ function createBookForPetugasLoanTest(int $stock = 10): Book
     if ($stock > 0) {
         $batch = BookBatch::create([
             'book_id' => $book->id,
-            'batch_code' => 'TEST-' . $book->id,
+            'batch_code' => 'TEST-'.$book->id,
             'quantity' => $stock,
             'notes' => 'Data pengujian.',
         ]);
@@ -37,7 +37,7 @@ function createBookForPetugasLoanTest(int $stock = 10): Book
             BookItem::create([
                 'book_id' => $book->id,
                 'book_batch_id' => $batch->id,
-                'barcode' => 'TEST-' . $book->id . '-' . $i,
+                'barcode' => 'TEST-'.$book->id.'-'.$i,
                 'condition' => BookItem::CONDITION_GOOD,
                 'status' => BookItem::STATUS_AVAILABLE,
             ]);

@@ -65,7 +65,7 @@ return new class extends Migration
 
                 $batchId = DB::table('book_batches')->insertGetId([
                     'book_id' => $book->id,
-                    'batch_code' => 'MIG-BOOK-' . str_pad($book->id, 6, '0', STR_PAD_LEFT),
+                    'batch_code' => 'MIG-BOOK-'.str_pad($book->id, 6, '0', STR_PAD_LEFT),
                     'procurement_date' => null,
                     'quantity' => $totalQuantity,
                     'notes' => 'Migrasi stok dari sistem lama.',
@@ -80,7 +80,7 @@ return new class extends Migration
                         $itemId = DB::table('book_items')->insertGetId([
                             'book_id' => $book->id,
                             'book_batch_id' => $batchId,
-                            'barcode' => 'MIG-' . $book->id . '-' . str_pad($sequence++, 5, '0', STR_PAD_LEFT),
+                            'barcode' => 'MIG-'.$book->id.'-'.str_pad($sequence++, 5, '0', STR_PAD_LEFT),
                             'condition' => 'good',
                             'status' => 'borrowed',
                             'created_at' => $timestamp,
@@ -101,7 +101,7 @@ return new class extends Migration
                     DB::table('book_items')->insert([
                         'book_id' => $book->id,
                         'book_batch_id' => $batchId,
-                        'barcode' => 'MIG-' . $book->id . '-' . str_pad($sequence++, 5, '0', STR_PAD_LEFT),
+                        'barcode' => 'MIG-'.$book->id.'-'.str_pad($sequence++, 5, '0', STR_PAD_LEFT),
                         'condition' => 'good',
                         'status' => 'available',
                         'created_at' => $timestamp,
