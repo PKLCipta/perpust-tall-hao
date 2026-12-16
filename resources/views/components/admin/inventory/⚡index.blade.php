@@ -1,3 +1,4 @@
+
 <?php
 
 use App\Models\Book;
@@ -11,8 +12,7 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-new class extends Component
-{
+new class extends Component {
     use WithPagination;
 
     public string $activeTab = 'items';
@@ -51,10 +51,25 @@ new class extends Component
         $this->resetPage('batchPage');
     }
 
-    public function updatedSearch(): void { $this->resetPage('itemPage'); }
-    public function updatedConditionFilter(): void { $this->resetPage('itemPage'); }
-    public function updatedStatusFilter(): void { $this->resetPage('itemPage'); }
-    public function updatedBatchSearch(): void { $this->resetPage('batchPage'); }
+    public function updatedSearch(): void
+    {
+        $this->resetPage('itemPage');
+    }
+
+    public function updatedConditionFilter(): void
+    {
+        $this->resetPage('itemPage');
+    }
+
+    public function updatedStatusFilter(): void
+    {
+        $this->resetPage('itemPage');
+    }
+
+    public function updatedBatchSearch(): void
+    {
+        $this->resetPage('batchPage');
+    }
 
     public function updatedBookTitle(): void
     {
@@ -70,7 +85,8 @@ new class extends Component
         $item = BookItem::findOrFail($itemId);
 
         if ($item->status === BookItem::STATUS_BORROWED) {
-            session()->flash('error', 'Item yang sedang dipinjam tidak dapat diubah.');
+            session()->flash('error', __('messages.inventory.borrowed_item_cannot_edit'));
+
             return;
         }
 
@@ -92,6 +108,9 @@ new class extends Component
                 BookItem::STATUS_DAMAGED,
                 BookItem::STATUS_LOST,
             ])],
+        ], [], [
+            'editCondition' => __('messages.inventory.book_condition'),
+            'editStatus' => __('messages.inventory.book_status'),
         ]);
 
         DB::transaction(function () use ($validated) {
@@ -99,7 +118,7 @@ new class extends Component
 
             if ($item->status === BookItem::STATUS_BORROWED) {
                 throw ValidationException::withMessages([
-                    'editStatus' => 'Item sedang dipinjam dan tidak dapat diubah.',
+                    'editStatus' => __('messages.inventory.borrowed_item_status_cannot_edit'),
                 ]);
             }
 
@@ -111,7 +130,8 @@ new class extends Component
 
         $this->resetEditForm();
         Flux::modal('edit-item')->close();
-        session()->flash('success', 'Kondisi dan status item berhasil diperbarui.');
+
+        session()->flash('success', __('messages.inventory.item_updated'));
     }
 
     public function resetEditForm(): void
@@ -123,8 +143,14 @@ new class extends Component
     public function resetBatchForm(): void
     {
         $this->reset([
-            'bookTitle', 'matchedBookId', 'categoryId', 'author',
-            'publisher', 'publicationYear', 'supplier', 'notes',
+            'bookTitle',
+            'matchedBookId',
+            'categoryId',
+            'author',
+            'publisher',
+            'publicationYear',
+            'supplier',
+            'notes',
         ]);
 
         $this->quantity = 1;
@@ -144,21 +170,41 @@ new class extends Component
             'notes' => ['nullable', 'string'],
         ];
 
-        $exists = Book::query()->whereRaw('LOWER(title) = ?', [mb_strtolower($title)])->exists();
+        $exists = Book::query()
+            ->whereRaw('LOWER(title) = ?', [mb_strtolower($title)])
+            ->exists();
 
         if (! $exists) {
             $rules += [
                 'categoryId' => ['required', 'exists:categories,id'],
                 'author' => ['required', 'string', 'max:150'],
                 'publisher' => ['required', 'string', 'max:150'],
-                'publicationYear' => ['required', 'integer', 'digits:4', 'min:1000', 'max:' . now()->year],
+                'publicationYear' => [
+                    'required',
+                    'integer',
+                    'digits:4',
+                    'min:1000',
+                    'max:' . now()->year,
+                ],
             ];
         }
 
-        $data = $this->validate($rules);
+        $data = $this->validate($rules, [], [
+            'bookTitle' => __('messages.inventory.book_title'),
+            'procurementDate' => __('messages.inventory.procurement_date'),
+            'quantity' => __('messages.inventory.quantity'),
+            'supplier' => __('messages.inventory.supplier'),
+            'notes' => __('messages.inventory.notes'),
+            'categoryId' => __('messages.inventory.category'),
+            'author' => __('messages.inventory.author'),
+            'publisher' => __('messages.inventory.publisher'),
+            'publicationYear' => __('messages.inventory.publication_year'),
+        ]);
 
         DB::transaction(function () use ($data, $title) {
-            $book = Book::query()->whereRaw('LOWER(title) = ?', [mb_strtolower($title)])->first()
+            $book = Book::query()
+                ->whereRaw('LOWER(title) = ?', [mb_strtolower($title)])
+                ->first()
                 ?? Book::create([
                     'category_id' => $data['categoryId'],
                     'title' => $title,
@@ -178,7 +224,9 @@ new class extends Component
                 ->lockForUpdate()
                 ->value('batch_code');
 
-            $sequence = $last ? (int) substr($last, strrpos($last, '-') + 1) + 1 : 1;
+            $sequence = $last
+                ? (int) substr($last, strrpos($last, '-') + 1) + 1
+                : 1;
 
             $batch = BookBatch::create([
                 'book_id' => $book->id,
@@ -203,26 +251,27 @@ new class extends Component
         $this->resetBatchForm();
         $this->resetPage('batchPage');
         Flux::modal('add-batch')->close();
-        session()->flash('success', 'Pembelian batch berhasil disimpan.');
+
+        session()->flash('success', __('messages.inventory.batch_saved'));
     }
 
     protected function conditionLabels(): array
     {
         return [
-            BookItem::CONDITION_NEW => 'Baru',
-            BookItem::CONDITION_GOOD => 'Baik',
-            BookItem::CONDITION_LIGHTLY_DAMAGED => 'Rusak Ringan',
-            BookItem::CONDITION_HEAVILY_DAMAGED => 'Rusak Berat',
+            BookItem::CONDITION_NEW => __('messages.inventory.new'),
+            BookItem::CONDITION_GOOD => __('messages.inventory.good'),
+            BookItem::CONDITION_LIGHTLY_DAMAGED => __('messages.inventory.lightly_damaged'),
+            BookItem::CONDITION_HEAVILY_DAMAGED => __('messages.inventory.heavily_damaged'),
         ];
     }
 
     protected function statusLabels(): array
     {
         return [
-            BookItem::STATUS_AVAILABLE => 'Tersedia',
-            BookItem::STATUS_BORROWED => 'Dipinjam',
-            BookItem::STATUS_DAMAGED => 'Rusak',
-            BookItem::STATUS_LOST => 'Hilang',
+            BookItem::STATUS_AVAILABLE => __('messages.inventory.available'),
+            BookItem::STATUS_BORROWED => __('messages.inventory.borrowed'),
+            BookItem::STATUS_DAMAGED => __('messages.inventory.damaged'),
+            BookItem::STATUS_LOST => __('messages.inventory.lost'),
         ];
     }
 
@@ -261,6 +310,7 @@ new class extends Component
                 ->each(function ($row) use (&$conditionStats, &$statusStats) {
                     $conditionStats[$row->book_batch_id][$row->condition] =
                         ($conditionStats[$row->book_batch_id][$row->condition] ?? 0) + (int) $row->total;
+
                     $statusStats[$row->book_batch_id][$row->status] =
                         ($statusStats[$row->book_batch_id][$row->status] ?? 0) + (int) $row->total;
                 });
@@ -282,16 +332,27 @@ new class extends Component
 
 <div class="flex flex-col gap-6">
     <div>
-        <flux:heading size="xl">Inventaris Buku</flux:heading>
-        <flux:text class="mt-1">Kelola item fisik buku dan pengadaan buku perpustakaan.</flux:text>
+        <flux:heading size="xl">{{ __('messages.inventory.title') }}</flux:heading>
+        <flux:text class="mt-1">{{ __('messages.inventory.description') }}</flux:text>
     </div>
 
     {{-- TAB --}}
     <div class="flex gap-2 border-b border-zinc-200 pb-3 dark:border-zinc-700">
-        <flux:button size="sm" wire:click="$set('activeTab', 'items')"
-            :variant="$activeTab === 'items' ? 'primary' : 'ghost'">Book Items</flux:button>
-        <flux:button size="sm" wire:click="$set('activeTab', 'batches')"
-            :variant="$activeTab === 'batches' ? 'primary' : 'ghost'">Pembelian Batch</flux:button>
+        <flux:button
+            size="sm"
+            wire:click="$set('activeTab', 'items')"
+            :variant="$activeTab === 'items' ? 'primary' : 'ghost'"
+        >
+            {{ __('messages.inventory.items_tab') }}
+        </flux:button>
+
+        <flux:button
+            size="sm"
+            wire:click="$set('activeTab', 'batches')"
+            :variant="$activeTab === 'batches' ? 'primary' : 'ghost'"
+        >
+            {{ __('messages.inventory.batches_tab') }}
+        </flux:button>
     </div>
 
     @if (session('success'))
@@ -306,116 +367,202 @@ new class extends Component
         {{-- FILTER --}}
         <div class="flex flex-wrap items-center gap-3">
             <div class="w-72 max-w-full">
-                <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" clearable
-                    placeholder="Cari barcode atau judul buku..." />
+                <flux:input
+                    wire:model.live.debounce.300ms="search"
+                    icon="magnifying-glass"
+                    clearable
+                    :placeholder="__('messages.inventory.search_items')"
+                />
             </div>
 
             <div class="w-48">
                 <flux:select wire:model.live="conditionFilter">
-                    <flux:select.option value="">Semua Kondisi</flux:select.option>
+                    <flux:select.option value="">
+                        {{ __('messages.inventory.all_conditions') }}
+                    </flux:select.option>
+
                     @foreach ($conditionLabels as $key => $label)
-                        <flux:select.option value="{{ $key }}">{{ $label }}</flux:select.option>
+                        <flux:select.option value="{{ $key }}">
+                            {{ $label }}
+                        </flux:select.option>
                     @endforeach
                 </flux:select>
             </div>
 
             <div class="w-48">
                 <flux:select wire:model.live="statusFilter">
-                    <flux:select.option value="">Semua Status</flux:select.option>
+                    <flux:select.option value="">
+                        {{ __('messages.inventory.all_statuses') }}
+                    </flux:select.option>
+
                     @foreach ($statusLabels as $key => $label)
-                        <flux:select.option value="{{ $key }}">{{ $label }}</flux:select.option>
+                        <flux:select.option value="{{ $key }}">
+                            {{ $label }}
+                        </flux:select.option>
                     @endforeach
                 </flux:select>
             </div>
         </div>
 
-        {{-- TABEL --}}
+        {{-- TABEL ITEM --}}
         <div class="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-700">
             <flux:table class="min-w-[950px]">
                 <flux:table.columns>
-                    <flux:table.column class="w-16 ps-4">No.</flux:table.column>
-                    <flux:table.column>Barcode</flux:table.column>
-                    <flux:table.column>Judul Buku</flux:table.column>
-                    <flux:table.column>Batch</flux:table.column>
-                    <flux:table.column>Kondisi</flux:table.column>
-                    <flux:table.column>Status</flux:table.column>
-                    <flux:table.column align="end" class="pe-4">Aksi</flux:table.column>
+                    <flux:table.column class="w-16 ps-4">
+                        {{ __('messages.inventory.number') }}
+                    </flux:table.column>
+                    <flux:table.column>
+                        {{ __('messages.inventory.barcode') }}
+                    </flux:table.column>
+                    <flux:table.column>
+                        {{ __('messages.inventory.book_title') }}
+                    </flux:table.column>
+                    <flux:table.column>
+                        {{ __('messages.inventory.batch') }}
+                    </flux:table.column>
+                    <flux:table.column>
+                        {{ __('messages.inventory.condition') }}
+                    </flux:table.column>
+                    <flux:table.column>
+                        {{ __('messages.inventory.status') }}
+                    </flux:table.column>
+                    <flux:table.column align="end" class="pe-4">
+                        {{ __('messages.inventory.actions') }}
+                    </flux:table.column>
                 </flux:table.columns>
 
                 <flux:table.rows>
                     @forelse ($items as $index => $item)
                         <flux:table.row :key="$item->id">
-                            <flux:table.cell class="ps-4">{{ $items->firstItem() + $index }}</flux:table.cell>
-                            <flux:table.cell class="font-medium whitespace-nowrap">{{ $item->barcode }}</flux:table.cell>
-                            <flux:table.cell>{{ $item->book->title ?? '-' }}</flux:table.cell>
-                            <flux:table.cell class="whitespace-nowrap">{{ $item->batch->batch_code ?? '-' }}</flux:table.cell>
-                            <flux:table.cell class="whitespace-nowrap">{{ $conditionLabels[$item->condition] ?? $item->condition }}</flux:table.cell>
-                            <flux:table.cell class="whitespace-nowrap">{{ $statusLabels[$item->status] ?? $item->status }}</flux:table.cell>
+                            <flux:table.cell class="ps-4">
+                                {{ $items->firstItem() + $index }}
+                            </flux:table.cell>
+
+                            <flux:table.cell class="font-medium whitespace-nowrap">
+                                {{ $item->barcode }}
+                            </flux:table.cell>
+
+                            <flux:table.cell>
+                                {{ $item->book->title ?? '-' }}
+                            </flux:table.cell>
+
+                            <flux:table.cell class="whitespace-nowrap">
+                                {{ $item->batch->batch_code ?? '-' }}
+                            </flux:table.cell>
+
+                            <flux:table.cell class="whitespace-nowrap">
+                                {{ $conditionLabels[$item->condition] ?? $item->condition }}
+                            </flux:table.cell>
+
+                            <flux:table.cell class="whitespace-nowrap">
+                                {{ $statusLabels[$item->status] ?? $item->status }}
+                            </flux:table.cell>
+
                             <flux:table.cell align="end" class="pe-4">
-                                <flux:button size="sm" variant="ghost" icon="pencil"
+                                <flux:button
+                                    size="sm"
+                                    variant="ghost"
+                                    icon="pencil"
                                     wire:click="editItem({{ $item->id }})"
-                                    :disabled="$item->status === \App\Models\BookItem::STATUS_BORROWED">
-                                    Edit
+                                    :disabled="$item->status === \App\Models\BookItem::STATUS_BORROWED"
+                                >
+                                    {{ __('messages.inventory.edit') }}
                                 </flux:button>
                             </flux:table.cell>
                         </flux:table.row>
                     @empty
                         <flux:table.row>
-                            <flux:table.cell colspan="7" class="py-8 text-center">Belum ada item buku.</flux:table.cell>
+                            <flux:table.cell colspan="7" class="py-8 text-center">
+                                {{ __('messages.inventory.no_items') }}
+                            </flux:table.cell>
                         </flux:table.row>
                     @endforelse
                 </flux:table.rows>
             </flux:table>
         </div>
 
+        {{-- PAGINATION --}}
         <div class="flex flex-wrap items-center justify-between gap-3">
             <flux:text size="sm">
                 @if ($items->total() > 0)
-                    Menampilkan {{ $items->firstItem() }}–{{ $items->lastItem() }} dari {{ $items->total() }} item
+                    {{ __('messages.inventory.showing_items', [
+                        'first' => $items->firstItem(),
+                        'last' => $items->lastItem(),
+                        'total' => $items->total(),
+                    ]) }}
                 @else
-                    Tidak ada data.
+                    {{ __('messages.inventory.no_data') }}
                 @endif
             </flux:text>
+
             {{ $items->links() }}
         </div>
 
         {{-- MODAL EDIT ITEM --}}
-        <flux:modal name="edit-item" class="w-full max-w-lg" x-on:close="$wire.resetEditForm()">
+        <flux:modal
+            name="edit-item"
+            class="w-full max-w-lg"
+            x-on:close="$wire.resetEditForm()"
+        >
             <form wire:submit="saveItemChanges" class="flex flex-col gap-4">
                 <div>
-                    <flux:heading size="lg">Edit Book Item</flux:heading>
-                    <flux:text class="mt-1">Perbarui kondisi dan status eksemplar buku.</flux:text>
+                    <flux:heading size="lg">
+                        {{ __('messages.inventory.edit_item_title') }}
+                    </flux:heading>
+
+                    <flux:text class="mt-1">
+                        {{ __('messages.inventory.edit_item_description') }}
+                    </flux:text>
                 </div>
 
                 <flux:field>
-                    <flux:label>Kondisi Buku</flux:label>
+                    <flux:label>
+                        {{ __('messages.inventory.book_condition') }}
+                    </flux:label>
+
                     <flux:select wire:model="editCondition">
                         @foreach ($conditionLabels as $key => $label)
-                            <flux:select.option value="{{ $key }}">{{ $label }}</flux:select.option>
+                            <flux:select.option value="{{ $key }}">
+                                {{ $label }}
+                            </flux:select.option>
                         @endforeach
                     </flux:select>
+
                     <flux:error name="editCondition" />
                 </flux:field>
 
                 <flux:field>
-                    <flux:label>Status Buku</flux:label>
+                    <flux:label>
+                        {{ __('messages.inventory.book_status') }}
+                    </flux:label>
+
                     <flux:select wire:model="editStatus">
                         @foreach ($statusLabels as $key => $label)
                             @continue($key === \App\Models\BookItem::STATUS_BORROWED)
-                            <flux:select.option value="{{ $key }}">{{ $label }}</flux:select.option>
+
+                            <flux:select.option value="{{ $key }}">
+                                {{ $label }}
+                            </flux:select.option>
                         @endforeach
                     </flux:select>
+
                     <flux:error name="editStatus" />
+
                     <flux:description>
-                        Status Dipinjam hanya berubah melalui proses peminjaman dan pengembalian.
+                        {{ __('messages.inventory.borrowed_status_description') }}
                     </flux:description>
                 </flux:field>
 
                 <div class="flex justify-end gap-2">
                     <flux:modal.close>
-                        <flux:button type="button" variant="ghost">Batal</flux:button>
+                        <flux:button type="button" variant="ghost">
+                            {{ __('messages.inventory.cancel') }}
+                        </flux:button>
                     </flux:modal.close>
-                    <flux:button type="submit" variant="primary">Simpan Perubahan</flux:button>
+
+                    <flux:button type="submit" variant="primary">
+                        {{ __('messages.inventory.save_changes') }}
+                    </flux:button>
                 </div>
             </form>
         </flux:modal>
@@ -423,39 +570,71 @@ new class extends Component
         {{-- PEMBELIAN BATCH --}}
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="w-72 max-w-full">
-                <flux:input wire:model.live.debounce.300ms="batchSearch" icon="magnifying-glass" clearable
-                    placeholder="Cari kode batch atau judul buku..." />
+                <flux:input
+                    wire:model.live.debounce.300ms="batchSearch"
+                    icon="magnifying-glass"
+                    clearable
+                    :placeholder="__('messages.inventory.search_batches')"
+                />
             </div>
 
             <flux:modal.trigger name="add-batch">
-                <flux:button variant="primary" icon="plus">Tambah Batch</flux:button>
+                <flux:button variant="primary" icon="plus">
+                    {{ __('messages.inventory.add_batch') }}
+                </flux:button>
             </flux:modal.trigger>
         </div>
 
+        {{-- TABEL BATCH --}}
         <div class="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-700">
             <flux:table class="min-w-[950px]">
                 <flux:table.columns>
-                    <flux:table.column class="w-16 ps-4">No.</flux:table.column>
-                    <flux:table.column>Batch</flux:table.column>
-                    <flux:table.column>Nama Buku</flux:table.column>
-                    <flux:table.column>Jumlah</flux:table.column>
-                    <flux:table.column>Kondisi</flux:table.column>
-                    <flux:table.column class="pe-4">Status</flux:table.column>
+                    <flux:table.column class="w-16 ps-4">
+                        {{ __('messages.inventory.number') }}
+                    </flux:table.column>
+                    <flux:table.column>
+                        {{ __('messages.inventory.batch') }}
+                    </flux:table.column>
+                    <flux:table.column>
+                        {{ __('messages.inventory.book_title') }}
+                    </flux:table.column>
+                    <flux:table.column>
+                        {{ __('messages.inventory.quantity') }}
+                    </flux:table.column>
+                    <flux:table.column>
+                        {{ __('messages.inventory.condition') }}
+                    </flux:table.column>
+                    <flux:table.column class="pe-4">
+                        {{ __('messages.inventory.status') }}
+                    </flux:table.column>
                 </flux:table.columns>
 
                 <flux:table.rows>
                     @forelse ($batches as $index => $batch)
                         <flux:table.row :key="$batch->id">
-                            <flux:table.cell class="ps-4">{{ $batches->firstItem() + $index }}</flux:table.cell>
-                            <flux:table.cell class="font-medium whitespace-nowrap">{{ $batch->batch_code }}</flux:table.cell>
-                            <flux:table.cell>{{ $bookTitles[$batch->book_id] ?? '-' }}</flux:table.cell>
-                            <flux:table.cell class="whitespace-nowrap">{{ $batch->quantity }} eksemplar</flux:table.cell>
+                            <flux:table.cell class="ps-4">
+                                {{ $batches->firstItem() + $index }}
+                            </flux:table.cell>
+
+                            <flux:table.cell class="font-medium whitespace-nowrap">
+                                {{ $batch->batch_code }}
+                            </flux:table.cell>
+
+                            <flux:table.cell>
+                                {{ $bookTitles[$batch->book_id] ?? '-' }}
+                            </flux:table.cell>
+
+                            <flux:table.cell class="whitespace-nowrap">
+                                {{ $batch->quantity }} {{ __('messages.inventory.copies') }}
+                            </flux:table.cell>
 
                             @foreach ([[$conditionStats, $conditionLabels], [$statusStats, $statusLabels]] as [$stats, $labels])
                                 <flux:table.cell class="{{ $loop->last ? 'pe-4' : '' }}">
                                     <div class="flex flex-wrap gap-x-3 gap-y-1">
                                         @forelse ($stats[$batch->id] ?? [] as $key => $total)
-                                            <span class="whitespace-nowrap">{{ $labels[$key] ?? $key }}: {{ $total }}</span>
+                                            <span class="whitespace-nowrap">
+                                                {{ $labels[$key] ?? $key }}: {{ $total }}
+                                            </span>
                                         @empty
                                             -
                                         @endforelse
@@ -465,75 +644,123 @@ new class extends Component
                         </flux:table.row>
                     @empty
                         <flux:table.row>
-                            <flux:table.cell colspan="6" class="py-8 text-center">Belum ada pembelian batch.</flux:table.cell>
+                            <flux:table.cell colspan="6" class="py-8 text-center">
+                                {{ __('messages.inventory.no_batches') }}
+                            </flux:table.cell>
                         </flux:table.row>
                     @endforelse
                 </flux:table.rows>
             </flux:table>
         </div>
 
+        {{-- PAGINATION --}}
         <div class="flex flex-wrap items-center justify-between gap-3">
             <flux:text size="sm">
                 @if ($batches->total() > 0)
-                    Menampilkan {{ $batches->firstItem() }}–{{ $batches->lastItem() }} dari {{ $batches->total() }} batch
+                    {{ __('messages.inventory.showing_batches', [
+                        'first' => $batches->firstItem(),
+                        'last' => $batches->lastItem(),
+                        'total' => $batches->total(),
+                    ]) }}
                 @else
-                    Tidak ada data.
+                    {{ __('messages.inventory.no_data') }}
                 @endif
             </flux:text>
+
             {{ $batches->links() }}
         </div>
 
         {{-- MODAL TAMBAH BATCH --}}
-        <flux:modal name="add-batch" class="w-full max-w-xl" x-on:close="$wire.resetBatchForm()">
+        <flux:modal
+            name="add-batch"
+            class="w-full max-w-xl"
+            x-on:close="$wire.resetBatchForm()"
+        >
             <form wire:submit="saveBatch" class="flex flex-col gap-4">
                 <div>
-                    <flux:heading size="lg">Tambah Pembelian Batch</flux:heading>
-                    <flux:text class="mt-1">Masukkan judul buku dan informasi pengadaan.</flux:text>
+                    <flux:heading size="lg">
+                        {{ __('messages.inventory.add_batch_title') }}
+                    </flux:heading>
+
+                    <flux:text class="mt-1">
+                        {{ __('messages.inventory.add_batch_description') }}
+                    </flux:text>
                 </div>
 
                 <flux:field>
-                    <flux:label>Judul Buku</flux:label>
-                    <flux:input wire:model.live.debounce.500ms="bookTitle" placeholder="Masukkan judul buku..." />
+                    <flux:label>
+                        {{ __('messages.inventory.book_title') }}
+                    </flux:label>
+
+                    <flux:input
+                        wire:model.live.debounce.500ms="bookTitle"
+                        :placeholder="__('messages.inventory.enter_book_title')"
+                    />
+
                     <flux:error name="bookTitle" />
                 </flux:field>
 
                 @if ($bookTitle !== '')
                     @if ($matchedBookId)
                         <flux:callout variant="success">
-                            Buku sudah terdaftar. Data buku yang ada akan digunakan.
+                            {{ __('messages.inventory.book_already_registered') }}
                         </flux:callout>
                     @else
                         <flux:callout variant="info">
-                            Buku belum terdaftar. Lengkapi informasi buku baru berikut.
+                            {{ __('messages.inventory.book_not_registered') }}
                         </flux:callout>
 
                         <flux:field>
-                            <flux:label>Kategori</flux:label>
-                            <flux:select wire:model="categoryId" placeholder="Pilih kategori">
+                            <flux:label>
+                                {{ __('messages.inventory.category') }}
+                            </flux:label>
+
+                            <flux:select
+                                wire:model="categoryId"
+                                :placeholder="__('messages.inventory.select_category')"
+                            >
                                 @foreach ($categories as $category)
-                                    <flux:select.option value="{{ $category->id }}">{{ $category->name }}</flux:select.option>
+                                    <flux:select.option value="{{ $category->id }}">
+                                        {{ $category->name }}
+                                    </flux:select.option>
                                 @endforeach
                             </flux:select>
+
                             <flux:error name="categoryId" />
                         </flux:field>
 
                         <div class="grid gap-4 sm:grid-cols-2">
                             <flux:field>
-                                <flux:label>Penulis</flux:label>
+                                <flux:label>
+                                    {{ __('messages.inventory.author') }}
+                                </flux:label>
+
                                 <flux:input wire:model="author" />
                                 <flux:error name="author" />
                             </flux:field>
 
                             <flux:field>
-                                <flux:label>Penerbit</flux:label>
+                                <flux:label>
+                                    {{ __('messages.inventory.publisher') }}
+                                </flux:label>
+
                                 <flux:input wire:model="publisher" />
                                 <flux:error name="publisher" />
                             </flux:field>
                         </div>
 
                         <flux:field>
-                            <flux:label>Tahun Terbit</flux:label>
-                            <flux:input type="number" min="1000" max="{{ now()->year }}" wire:model="publicationYear" />
+                            <flux:label>
+                                {{ __('messages.inventory.publication_year') }}
+                            </flux:label>
+
+                            <flux:input
+                                type="number"
+                                min="1000"
+                                max="{{ now()->year }}"
+                                wire:model="publicationYear"
+                            />
+
                             <flux:error name="publicationYear" />
                         </flux:field>
                     @endif
@@ -541,35 +768,60 @@ new class extends Component
 
                 <div class="grid gap-4 sm:grid-cols-2">
                     <flux:field>
-                        <flux:label>Tanggal Pengadaan</flux:label>
+                        <flux:label>
+                            {{ __('messages.inventory.procurement_date') }}
+                        </flux:label>
+
                         <flux:input type="date" wire:model="procurementDate" />
                         <flux:error name="procurementDate" />
                     </flux:field>
 
                     <flux:field>
-                        <flux:label>Jumlah Buku</flux:label>
+                        <flux:label>
+                            {{ __('messages.inventory.quantity') }}
+                        </flux:label>
+
                         <flux:input type="number" min="1" wire:model="quantity" />
                         <flux:error name="quantity" />
                     </flux:field>
                 </div>
 
                 <flux:field>
-                    <flux:label>Supplier</flux:label>
-                    <flux:input wire:model="supplier" placeholder="Nama supplier (opsional)" />
+                    <flux:label>
+                        {{ __('messages.inventory.supplier') }}
+                    </flux:label>
+
+                    <flux:input
+                        wire:model="supplier"
+                        :placeholder="__('messages.inventory.supplier_placeholder')"
+                    />
+
                     <flux:error name="supplier" />
                 </flux:field>
 
                 <flux:field>
-                    <flux:label>Catatan</flux:label>
-                    <flux:textarea wire:model="notes" placeholder="Catatan pengadaan (opsional)" />
+                    <flux:label>
+                        {{ __('messages.inventory.notes') }}
+                    </flux:label>
+
+                    <flux:textarea
+                        wire:model="notes"
+                        :placeholder="__('messages.inventory.notes_placeholder')"
+                    />
+
                     <flux:error name="notes" />
                 </flux:field>
 
                 <div class="flex justify-end gap-2">
                     <flux:modal.close>
-                        <flux:button type="button" variant="ghost">Batal</flux:button>
+                        <flux:button type="button" variant="ghost">
+                            {{ __('messages.inventory.cancel') }}
+                        </flux:button>
                     </flux:modal.close>
-                    <flux:button type="submit" variant="primary">Simpan Pembelian</flux:button>
+
+                    <flux:button type="submit" variant="primary">
+                        {{ __('messages.inventory.save_purchase') }}
+                    </flux:button>
                 </div>
             </form>
         </flux:modal>

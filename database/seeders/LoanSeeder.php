@@ -3,7 +3,9 @@
 namespace Database\Seeders;
 
 use App\Models\Book;
+use App\Models\BookItem;
 use App\Models\Loan;
+use App\Models\LoanItem;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -83,14 +85,42 @@ class LoanSeeder extends Seeder
                     ]
                 );
 
-                if ($loan->wasRecentlyCreated && $sample['status'] === 'approved') {
-                    if ($book->stock < $sample['quantity']) {
-                        throw new RuntimeException(
-                            'Stok buku tidak mencukupi: '.$book->title
-                        );
+                if (! $loan->wasRecentlyCreated && $loan->loanItems()->exists()) {
+                    continue;
+                }
+
+                if (! in_array($sample['status'], ['approved', 'returned'], true)) {
+                    continue;
+                }
+
+                $bookItems = BookItem::query()
+                    ->where('book_id', $book->id)
+                    ->where('status', BookItem::STATUS_AVAILABLE)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->limit($sample['quantity'])
+                    ->get();
+
+                if ($bookItems->count() !== $sample['quantity']) {
+                    throw new RuntimeException(
+                        'Stok buku tidak mencukupi untuk data peminjaman: '.$book->title
+                    );
+                }
+
+                foreach ($bookItems as $bookItem) {
+                    if ($sample['status'] === 'approved') {
+                        $bookItem->update([
+                            'status' => BookItem::STATUS_BORROWED,
+                        ]);
                     }
 
-                    $book->decrement('stock', $sample['quantity']);
+                    LoanItem::create([
+                        'loan_id' => $loan->id,
+                        'book_item_id' => $bookItem->id,
+                        'returned_at' => $sample['status'] === 'returned'
+                            ? now()
+                            : null,
+                    ]);
                 }
             }
         });

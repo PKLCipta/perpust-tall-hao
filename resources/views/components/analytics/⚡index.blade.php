@@ -44,10 +44,23 @@ new class extends Component
 
     public function applyFilters(): void
     {
-        $this->validate([
-            'startDate' => ['required', 'date'],
-            'endDate' => ['required', 'date', 'after_or_equal:startDate'],
-        ]);
+        $this->validate(
+            [
+                'startDate' => ['required', 'date'],
+                'endDate' => ['required', 'date', 'after_or_equal:startDate'],
+            ],
+            [
+                'startDate.required' => __('messages.analytics.validation.start_date_required'),
+                'startDate.date' => __('messages.analytics.validation.start_date_invalid'),
+                'endDate.required' => __('messages.analytics.validation.end_date_required'),
+                'endDate.date' => __('messages.analytics.validation.end_date_invalid'),
+                'endDate.after_or_equal' => __('messages.analytics.validation.end_date_after_start'),
+            ],
+            [
+                'startDate' => __('messages.analytics.start_date'),
+                'endDate' => __('messages.analytics.end_date'),
+            ],
+        );
 
         $this->resetPage();
     }

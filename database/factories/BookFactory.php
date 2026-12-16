@@ -32,7 +32,7 @@ class BookFactory extends Factory
             'author' => fake()->name(),
             'publisher' => fake()->company(),
             'publication_year' => fake()->numberBetween(2000, 2026),
-            'stock' => fake()->numberBetween(0, 100),
+            'stock' => fake()->numberBetween(5, 20),
             'description' => fake()->paragraph(),
         ];
     }
@@ -40,10 +40,6 @@ class BookFactory extends Factory
     public function configure(): static
     {
         return $this->afterCreating(function (Book $book) {
-            if ($book->stock < 1) {
-                return;
-            }
-
             $batch = BookBatch::create([
                 'book_id' => $book->id,
                 'batch_code' => 'FACTORY-'.$book->id,

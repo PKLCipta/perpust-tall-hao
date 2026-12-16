@@ -9,30 +9,23 @@ class UserSeeder extends Seeder
 {
     public function run(): void
     {
-        $adminPassword = config('app.admin_password');
-        $petugasPassword = config('app.petugas_password');
+        User::updateOrCreate(
+            ['email' => 'admin@perpustakaan.test'],
+            [
+                'name' => 'Administrator',
+                'password' => config('app.admin_password') ?: 'password',
+                'role' => User::ROLE_ADMIN,
+            ]
+        );
 
-        if ($adminPassword) {
-            User::updateOrCreate(
-                ['email' => 'admin@perpustakaan.test'],
-                [
-                    'name' => 'Administrator',
-                    'password' => $adminPassword,
-                    'role' => User::ROLE_ADMIN,
-                ]
-            );
-        }
-
-        if ($petugasPassword) {
-            User::updateOrCreate(
-                ['email' => 'petugas@perpustakaan.test'],
-                [
-                    'name' => 'Petugas Perpustakaan',
-                    'password' => $petugasPassword,
-                    'role' => User::ROLE_PETUGAS,
-                ]
-            );
-        }
+        User::updateOrCreate(
+            ['email' => 'petugas@perpustakaan.test'],
+            [
+                'name' => 'Petugas Perpustakaan',
+                'password' => config('app.petugas_password') ?: 'password',
+                'role' => User::ROLE_PETUGAS,
+            ]
+        );
 
         User::updateOrCreate(
             ['email' => 'peminjam@perpustakaan.test'],
