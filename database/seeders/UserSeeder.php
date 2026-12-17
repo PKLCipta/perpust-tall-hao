@@ -13,7 +13,8 @@ class UserSeeder extends Seeder
             ['email' => 'admin@perpustakaan.test'],
             [
                 'name' => 'Administrator',
-                'password' => config('app.admin_password') ?: 'password',
+                'username' => 'admin',
+                'password' => 'password',
                 'role' => User::ROLE_ADMIN,
             ]
         );
@@ -22,7 +23,8 @@ class UserSeeder extends Seeder
             ['email' => 'petugas@perpustakaan.test'],
             [
                 'name' => 'Petugas Perpustakaan',
-                'password' => config('app.petugas_password') ?: 'password',
+                'username' => 'petugas',
+                'password' => 'password',
                 'role' => User::ROLE_PETUGAS,
             ]
         );
@@ -31,6 +33,7 @@ class UserSeeder extends Seeder
             ['email' => 'peminjam@perpustakaan.test'],
             [
                 'name' => 'Peminjam',
+                'username' => 'peminjam',
                 'password' => 'password',
                 'role' => User::ROLE_PEMINJAM,
             ]

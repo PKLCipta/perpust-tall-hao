@@ -1,3 +1,4 @@
+
 <?php
 
 use App\Http\Middleware\RoleMiddleware;
@@ -17,6 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'role' => RoleMiddleware::class,
         ]);
+
         $middleware->web(append: [
             SetLocale::class,
         ]);
@@ -25,4 +27,5 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
-    })->create();
+    })
+    ->create();

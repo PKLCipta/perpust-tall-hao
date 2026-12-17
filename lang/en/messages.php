@@ -18,17 +18,17 @@ return [
     'welcome_admin' => 'Welcome, Administrator',
     'admin_dashboard_description' => 'Manage users, book categories, book collection, loans, and library activity through the navigation menu.',
 
-    // Petugas
+    // Staff
     'pending_approval' => 'Pending Approval',
-    'loan_requests' => 'Loan requests',
+    'loan_requests' => 'Loan Requests',
     'active_loans' => 'Active Loans',
     'books_being_borrowed' => 'Books currently borrowed',
     'returns' => 'Returns',
-    'return_transactions' => 'Return transactions',
+    'return_transactions' => 'Return Transactions',
     'welcome_petugas' => 'Welcome, Staff',
     'petugas_dashboard_description' => 'Manage loan requests, approvals, rejections, book returns, and library reports.',
 
-    // Peminjam
+    // Borrower
     'total_requests' => 'Total Requests',
     'loan_request_history' => 'Loan request history',
     'my_active_loans' => 'Books currently borrowed',
@@ -37,13 +37,10 @@ return [
     'welcome_peminjam' => 'Welcome, Borrower',
     'peminjam_dashboard_description' => 'Browse the library collection, request loans, and track your loan status through the navigation menu.',
 
-    // Petugas
-    'loan_applications' => 'Loan applications',
+    'loan_applications' => 'Loan Applications',
     'books_currently_borrowed' => 'Books currently borrowed',
     'welcome_staff' => 'Welcome, Staff',
     'staff_dashboard_description' => 'Manage loan applications, approvals, rejections, book returns, and library reports.',
-
-    // Peminjam
     'total_applications' => 'Total Applications',
     'loan_application_history' => 'Loan application history',
 
@@ -192,7 +189,6 @@ return [
         'empty' => 'No loan records yet.',
     ],
 
-    // Activity Logs
     'activity_logs' => 'Activity Logs',
     'activity_logs_description' => 'History of user activities in the library system.',
     'search_activity_user' => 'Search activities or users...',
@@ -228,7 +224,6 @@ return [
     'event_return_requested' => 'Return Requested',
     'event_borrow_requested' => 'Borrow Requested',
 
-    // Loan Management
     'loan_data' => 'Loan Data',
     'manage_loans_description' => 'Manage book loan requests and returns.',
     'search_borrower_book' => 'Search borrower name or book title...',
@@ -263,7 +258,6 @@ return [
     'no_loan_data' => 'No loan data available.',
     'loan_records' => 'loan records',
 
-    // Loan Report
     'loan_report' => 'Loan Report',
     'loan_report_description' => 'Summary and history of book loan transactions.',
     'waiting_approval' => 'Pending Approval',
@@ -292,7 +286,6 @@ return [
     'library_loan_report' => 'LIBRARY LOAN REPORT',
     'quantity' => 'Quantity',
 
-    // Book Catalog
     'book_catalog' => 'Book Catalog',
     'book_catalog_description' => 'Find books you want to read and submit a borrowing request.',
     'search_book' => 'Search title, author, or publisher...',
@@ -316,7 +309,6 @@ return [
     'insufficient_stock' => 'Insufficient book stock.',
     'borrow_request_success' => 'Your borrowing request has been submitted successfully. You can monitor its status on the My Loans page.',
 
-    // My Loans
     'my_loans' => 'My Loans',
     'my_loans_description' => 'Monitor the status of your book loans and returns.',
     'search_book_title' => 'Search book title...',
@@ -338,27 +330,25 @@ return [
     'welcome_borrower' => 'Welcome, Borrower!',
     'borrower_dashboard_description' => 'Welcome to the library dashboard. You can browse the book catalog, request loans, and monitor your loan status here.',
     'main_menu' => 'Main Menu',
-    'dashboard' => 'Dashboard',
     'user_data' => 'User Management',
     'book_categories' => 'Book Categories',
     'book_collection' => 'Book Collection',
     'loan_management' => 'Loan Management',
-    'activity_logs' => 'Activity Logs',
     'manage_loans' => 'Manage Loans',
     'reports' => 'Reports',
-    'book_catalog' => 'Book Catalog',
-    'my_loans' => 'My Loans',
     'repository' => 'Repository',
     'documentation' => 'Documentation',
     'settings' => 'Settings',
     'logout' => 'Log Out',
 
+    // Analytics
     'analytics' => [
         'title' => 'Analytics & Reports',
         'description' => 'Library borrowing activity statistics.',
         'start_date' => 'Start Date',
         'end_date' => 'End Date',
         'apply_filter' => 'Apply Filter',
+        'reset_filter' => 'Reset Filter',
         'total_users' => 'Total Users',
         'active_users' => 'Active Users',
         'total_loans' => 'Total Loans',
@@ -375,8 +365,15 @@ return [
         'book_title' => 'Book Title',
         'author' => 'Author',
         'no_book_data' => 'No book borrowing data available.',
+        'no_results' => 'No data matches the selected filters.',
+        'loading' => 'Loading analytics data...',
+        'filter_applied' => 'Analytics filters applied successfully.',
+        'date_range_invalid' => 'Invalid date range.',
+        'export_pdf' => 'Export PDF',
+        'export_excel' => 'Export Excel',
     ],
 
+    // Inventory
     'inventory' => [
         'title' => 'Book Inventory',
         'description' => 'Manage physical book items and library procurement.',
@@ -434,9 +431,14 @@ return [
         'damaged' => 'Damaged',
         'lost' => 'Lost',
         'borrowed_item_cannot_edit' => 'Borrowed items cannot be edited.',
-        'borrowed_item_status_cannot_edit' => 'This item is currently borrowed and cannot be changed.',
-        'item_updated' => 'Item condition and status successfully updated.',
-        'batch_saved' => 'Batch purchase successfully saved.',
+        'borrowed_item_status_cannot_edit' => 'This item is currently borrowed and its status cannot be changed.',
+        'item_updated' => 'Item condition and status updated successfully.',
+        'batch_saved' => 'Batch purchase saved successfully.',
+        'batch_code' => 'Batch Code',
+        'total_items' => 'Total Items',
+        'created_at' => 'Created At',
+        'updated_at' => 'Updated At',
+        'save_error' => 'An error occurred while saving inventory data.',
     ],
 
     'validation' => [
@@ -446,5 +448,4 @@ return [
         'end_date_invalid' => 'The end date is invalid.',
         'end_date_after_start' => 'The end date must be on or after the start date.',
     ],
-
 ];

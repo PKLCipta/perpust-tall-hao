@@ -37,6 +37,13 @@ class BookFactory extends Factory
         ];
     }
 
+    public function unavailable(): static
+    {
+        return $this->state(fn () => [
+            'stock' => 0,
+        ]);
+    }
+
     public function configure(): static
     {
         return $this->afterCreating(function (Book $book) {

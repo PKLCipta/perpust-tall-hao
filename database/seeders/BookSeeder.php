@@ -23,7 +23,7 @@ class BookSeeder extends Seeder
                 'author' => 'Anonim',
                 'publisher' => 'Pustaka Cerita',
                 'publication_year' => 2020,
-                'stock' => 10,
+                'stock' => 0,
                 'description' => 'Cerita rakyat tentang kecerdikan seekor kancil.',
             ],
             [

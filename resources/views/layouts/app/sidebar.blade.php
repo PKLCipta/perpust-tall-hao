@@ -1,4 +1,47 @@
 
+@php
+    $user = auth()->user();
+
+    // Daftar menu per role: [icon, nama route, pola menu aktif, label]
+    $menus = [
+        'admin' => [
+            ['users', 'admin.users.index', 'admin.users.*', __('messages.user_data')],
+            ['folder', 'admin.categories.index', 'admin.categories.*', __('messages.book_categories')],
+            ['book-open', 'admin.books.index', 'admin.books.*', __('messages.book_collection')],
+            ['archive-box', 'admin.inventory.index', 'admin.inventory.*', __('messages.inventory.title')],
+            ['clipboard-document-check', 'admin.loans.index', 'admin.loans.*', __('messages.loan_management')],
+            ['clipboard-document-check', 'admin.activity-logs.index', 'admin.activity-logs.*', __('messages.activity_logs')],
+            ['chart-bar', 'admin.analytics', 'admin.analytics', __('messages.analytics.title')],
+        ],
+        'petugas' => [
+            ['clipboard-document-check', 'petugas.loans.index', 'petugas.loans.*', __('messages.manage_loans')],
+            ['clipboard-document-check', 'petugas.reports.index', 'petugas.reports.*', __('messages.reports')],
+            ['chart-bar', 'petugas.analytics', 'petugas.analytics', __('messages.analytics.title')],
+        ],
+        'peminjam' => [
+            ['book-open', 'peminjam.books.index', 'peminjam.books.*', __('messages.book_catalog')],
+            ['clipboard-document-check', 'peminjam.loans.index', 'peminjam.loans.*', __('messages.my_loans')],
+        ],
+    ];
+
+    // Role yang dimiliki user (admin, petugas, peminjam)
+    $roles = $user
+        ? array_values(array_filter(
+            array_keys($menus),
+            fn ($role) => $user->{'is' . ucfirst($role)}()
+        ))
+        : [];
+
+    // Navbar hanya memakai role pertama yang cocok (setara if / elseif)
+    $navRole = $roles[0] ?? null;
+
+    $navItems = $menus[$navRole] ?? [];
+
+    if (in_array($navRole, ['admin', 'petugas'])) {
+        array_unshift($navItems, ['home', 'dashboard', 'dashboard', __('messages.dashboard')]);
+    }
+@endphp
+
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="dark">
 
@@ -8,30 +51,34 @@
 
 <body class="min-h-screen bg-white dark:bg-zinc-800">
 
-    <flux:sidebar sticky collapsible="mobile"
-        class="border-e border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900">
-
-        <flux:sidebar.header>
+    {{-- Sidebar --}}
+    <flux:sidebar
+        sticky
+        collapsible
+        class="border-e border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900"
+    >
+        <flux:sidebar.header class="in-data-flux-sidebar-collapsed-desktop:flex-col">
             <x-app-logo :sidebar="true" href="{{ route('home') }}" wire:navigate />
-            <flux:sidebar.collapse class="lg:hidden" />
+
+            <flux:sidebar.collapse
+                class="in-data-flux-sidebar-collapsed-desktop:!static in-data-flux-sidebar-collapsed-desktop:!opacity-100"
+            />
         </flux:sidebar.header>
 
         <flux:sidebar.nav>
             <flux:sidebar.group :heading="__('messages.main_menu')" class="grid">
 
-                {{-- Dashboard: hanya pengguna yang login --}}
                 @auth
                     <flux:sidebar.item
                         icon="home"
                         :href="route('dashboard')"
-                        :current="request()->routeIs('dashboard') || request()->routeIs('*.dashboard')"
+                        :current="request()->routeIs('dashboard', '*.dashboard')"
                         wire:navigate
                     >
                         {{ __('messages.dashboard') }}
                     </flux:sidebar.item>
                 @endauth
 
-                {{-- Menu Pengunjung --}}
                 @guest
                     <flux:sidebar.item
                         icon="book-open"
@@ -43,277 +90,117 @@
                     </flux:sidebar.item>
                 @endguest
 
-                {{-- Menu Admin --}}
-                @auth
-                    @if (auth()->user()->isAdmin())
-
+                @foreach ($roles as $role)
+                    @foreach ($menus[$role] as [$icon, $routeName, $match, $label])
                         <flux:sidebar.item
-                            icon="users"
-                            :href="route('admin.users.index')"
-                            :current="request()->routeIs('admin.users.*')"
+                            :icon="$icon"
+                            :href="route($routeName)"
+                            :current="request()->routeIs($match)"
                             wire:navigate
                         >
-                            {{ __('messages.user_data') }}
+                            {{ $label }}
                         </flux:sidebar.item>
-
-                        <flux:sidebar.item
-                            icon="folder"
-                            :href="route('admin.categories.index')"
-                            :current="request()->routeIs('admin.categories.*')"
-                            wire:navigate
-                        >
-                            {{ __('messages.book_categories') }}
-                        </flux:sidebar.item>
-
-                        <flux:sidebar.item
-                            icon="book-open"
-                            :href="route('admin.books.index')"
-                            :current="request()->routeIs('admin.books.*')"
-                            wire:navigate
-                        >
-                            {{ __('messages.book_collection') }}
-                        </flux:sidebar.item>
-
-                        {{-- Inventaris khusus Admin --}}
-                        <flux:sidebar.item
-                            icon="archive-box"
-                            :href="route('admin.inventory.index')"
-                            :current="request()->routeIs('admin.inventory.*')"
-                            wire:navigate
-                        >
-                            Inventaris
-                        </flux:sidebar.item>
-
-                        <flux:sidebar.item
-                            icon="clipboard-document-check"
-                            :href="route('admin.loans.index')"
-                            :current="request()->routeIs('admin.loans.*')"
-                            wire:navigate
-                        >
-                            {{ __('messages.loan_management') }}
-                        </flux:sidebar.item>
-
-                        {{-- Log Aktivitas khusus Admin --}}
-                        <flux:sidebar.item
-                            icon="clipboard-document-check"
-                            :href="route('admin.activity-logs.index')"
-                            :current="request()->routeIs('admin.activity-logs.*')"
-                            wire:navigate
-                        >
-                            {{ __('messages.activity_logs') }}
-                        </flux:sidebar.item>
-
-                        <flux:sidebar.item
-                            icon="chart-bar"
-                            :href="route('admin.analytics')"
-                            :current="request()->routeIs('admin.analytics')"
-                            wire:navigate
-                        >
-                            Analitik & Laporan
-                        </flux:sidebar.item>
-
-                    @endif
-                @endauth
-
-                {{-- Menu Petugas --}}
-                @auth
-                    @if (auth()->user()->isPetugas())
-
-                        <flux:sidebar.item
-                            icon="clipboard-document-check"
-                            :href="route('petugas.loans.index')"
-                            :current="request()->routeIs('petugas.loans.*')"
-                            wire:navigate
-                        >
-                            {{ __('messages.manage_loans') }}
-                        </flux:sidebar.item>
-
-                        <flux:sidebar.item
-                            icon="clipboard-document-check"
-                            :href="route('petugas.reports.index')"
-                            :current="request()->routeIs('petugas.reports.*')"
-                            wire:navigate
-                        >
-                            {{ __('messages.reports') }}
-                        </flux:sidebar.item>
-
-                        <flux:sidebar.item
-                            icon="chart-bar"
-                            :href="route('petugas.analytics')"
-                            :current="request()->routeIs('petugas.analytics')"
-                            wire:navigate
-                        >
-                            Analitik
-                        </flux:sidebar.item>
-
-                    @endif
-                @endauth
-
-                {{-- Menu Peminjam --}}
-                @auth
-                    @if (auth()->user()->isPeminjam())
-
-                        <flux:sidebar.item
-                            icon="book-open"
-                            :href="route('peminjam.books.index')"
-                            :current="request()->routeIs('peminjam.books.*')"
-                            wire:navigate
-                        >
-                            {{ __('messages.book_catalog') }}
-                        </flux:sidebar.item>
-
-                        <flux:sidebar.item
-                            icon="clipboard-document-check"
-                            :href="route('peminjam.loans.index')"
-                            :current="request()->routeIs('peminjam.loans.*')"
-                            wire:navigate
-                        >
-                            {{ __('messages.my_loans') }}
-                        </flux:sidebar.item>
-
-                    @endif
-                @endauth
+                    @endforeach
+                @endforeach
 
             </flux:sidebar.group>
         </flux:sidebar.nav>
 
         <flux:spacer />
-
-        {{-- Pilihan Bahasa Desktop --}}
-        <flux:dropdown position="top" align="start">
-
-            <flux:button variant="ghost" class="w-full justify-start">
-                {{ app()->getLocale() === 'id' ? 'Bahasa Indonesia' : 'English' }}
-            </flux:button>
-
-            <flux:menu>
-                <flux:menu.item href="{{ route('language.switch', 'id') }}">
-                    Bahasa Indonesia
-                </flux:menu.item>
-
-                <flux:menu.item href="{{ route('language.switch', 'en') }}">
-                    English
-                </flux:menu.item>
-            </flux:menu>
-
-        </flux:dropdown>
-
-        {{-- User Menu Desktop --}}
-        @auth
-            <x-desktop-user-menu
-                class="hidden lg:block"
-                :name="auth()->user()->name"
-            />
-        @endauth
-
-        {{-- Login dan Register Desktop --}}
-        @guest
-            <div class="hidden lg:flex flex-col gap-2 p-2">
-
-                <flux:button
-                    href="{{ route('login') }}"
-                    variant="filled"
-                    class="w-full"
-                >
-                    {{ __('messages.login') }}
-                </flux:button>
-
-                <flux:button
-                    href="{{ route('register') }}"
-                    variant="primary"
-                    class="w-full"
-                >
-                    {{ __('messages.register') }}
-                </flux:button>
-
-            </div>
-        @endguest
-
     </flux:sidebar>
 
-    {{-- Header Mobile --}}
-    <flux:header class="lg:hidden">
-
+    {{-- Top Navbar --}}
+    <flux:header
+        sticky
+        x-data="{ navOpen: $persist(true).as('topnav-open') }"
+        class="z-30 border-b border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900"
+    >
+        {{-- Toggle sidebar (mobile) --}}
         <flux:sidebar.toggle class="lg:hidden" icon="bars-2" inset="left" />
+
+        {{-- Toggle navbar (desktop): sembunyikan / tampilkan menu --}}
+        <flux:button
+            variant="ghost"
+            size="sm"
+            icon="bars-2"
+            class="max-lg:hidden"
+            aria-label="Sembunyikan atau tampilkan menu"
+            x-on:click="navOpen = ! navOpen"
+        />
+
+        {{-- Menu navbar: bisa disembunyikan, menu aktif otomatis ter-highlight --}}
+        <flux:navbar
+            x-show="navOpen"
+            x-transition.opacity
+            class="flex-nowrap gap-0 whitespace-nowrap max-lg:hidden"
+        >
+            @guest
+                <flux:navbar.item
+                    href="{{ route('home') }}"
+                    :current="request()->routeIs('home')"
+                    wire:navigate
+                >
+                    {{ __('messages.book_catalog') }}
+                </flux:navbar.item>
+            @endguest
+
+            @foreach ($navItems as [, $routeName, $match, $label])
+                <flux:navbar.item
+                    href="{{ route($routeName) }}"
+                    :current="request()->routeIs($match)"
+                    wire:navigate
+                >
+                    {{ $label }}
+                </flux:navbar.item>
+            @endforeach
+        </flux:navbar>
 
         <flux:spacer />
 
-        {{-- Mobile User Menu --}}
-        @auth
-            <flux:dropdown position="top" align="end">
+        {{-- Language Switcher --}}
+        <flux:dropdown position="bottom" align="end">
+            <flux:button variant="ghost" size="sm">
+                {{ app()->getLocale() === 'id' ? 'Indonesia' : 'English' }}
+            </flux:button>
 
-                <flux:profile
-                    :initials="auth()->user()->initials()"
-                    icon-trailing="chevron-down"
-                />
+            <flux:menu>
+                @foreach (['id' => 'Bahasa Indonesia', 'en' => 'English'] as $code => $name)
+                    <flux:menu.item
+                        href="{{ route('language.switch', $code) }}"
+                        :icon="app()->getLocale() === $code ? 'check' : null"
+                    >
+                        {{ $name }}
+                    </flux:menu.item>
+                @endforeach
+            </flux:menu>
+        </flux:dropdown>
+
+        {{-- Menu User --}}
+        @auth
+            <flux:dropdown position="bottom" align="end">
+                <flux:profile :initials="$user->initials()" icon-trailing="chevron-down" />
 
                 <flux:menu>
+                    <div class="p-2">
+                        <div class="flex items-center gap-2">
+                            <flux:avatar :name="$user->name" :initials="$user->initials()" />
 
-                    <flux:menu.radio.group>
-
-                        <div class="p-0 text-sm font-normal">
-
-                            <div class="flex items-center gap-2 px-1 py-1.5 text-start text-sm">
-
-                                <flux:avatar
-                                    :name="auth()->user()->name"
-                                    :initials="auth()->user()->initials()"
-                                />
-
-                                <div class="grid flex-1 text-start text-sm leading-tight">
-
-                                    <flux:heading class="truncate">
-                                        {{ auth()->user()->name }}
-                                    </flux:heading>
-
-                                    <flux:text class="truncate">
-                                        {{ auth()->user()->email }}
-                                    </flux:text>
-
-                                </div>
-
+                            <div class="min-w-0">
+                                <flux:heading class="truncate">{{ $user->name }}</flux:heading>
+                                <flux:text class="truncate">{{ $user->email }}</flux:text>
                             </div>
-
                         </div>
-
-                    </flux:menu.radio.group>
+                    </div>
 
                     <flux:menu.separator />
 
-                    {{-- Pilihan Bahasa Mobile --}}
-                    <flux:menu.item
-                        href="{{ route('language.switch', 'id') }}"
-                        :icon="app()->getLocale() === 'id' ? 'check' : null"
-                    >
-                        Bahasa Indonesia
-                    </flux:menu.item>
-
-                    <flux:menu.item
-                        href="{{ route('language.switch', 'en') }}"
-                        :icon="app()->getLocale() === 'en' ? 'check' : null"
-                    >
-                        English
+                    <flux:menu.item :href="route('profile.edit')" icon="cog" wire:navigate>
+                        {{ __('messages.settings') }}
                     </flux:menu.item>
 
                     <flux:menu.separator />
 
-                    {{-- Pengaturan Profil --}}
-                    <flux:menu.radio.group>
-
-                        <flux:menu.item
-                            :href="route('profile.edit')"
-                            icon="cog"
-                            wire:navigate
-                        >
-                            {{ __('messages.settings') }}
-                        </flux:menu.item>
-
-                    </flux:menu.radio.group>
-
-                    <flux:menu.separator />
-
-                    {{-- Logout --}}
-                    <form method="POST" action="{{ route('logout') }}" class="w-full">
+                    <form method="POST" action="{{ route('logout') }}">
                         @csrf
 
                         <flux:menu.item
@@ -325,39 +212,23 @@
                         >
                             {{ __('messages.logout') }}
                         </flux:menu.item>
-
                     </form>
-
                 </flux:menu>
-
             </flux:dropdown>
         @endauth
 
-        {{-- Login dan Register Mobile --}}
         @guest
-            <div class="flex items-center gap-2">
+            <flux:button href="{{ route('login') }}" variant="ghost" size="sm">
+                {{ __('messages.login') }}
+            </flux:button>
 
-                <flux:button
-                    href="{{ route('login') }}"
-                    variant="ghost"
-                    size="sm"
-                >
-                    {{ __('messages.login') }}
-                </flux:button>
-
-                <flux:button
-                    href="{{ route('register') }}"
-                    variant="primary"
-                    size="sm"
-                >
-                    {{ __('messages.register') }}
-                </flux:button>
-
-            </div>
+            <flux:button href="{{ route('register') }}" variant="primary" size="sm">
+                {{ __('messages.register') }}
+            </flux:button>
         @endguest
-
     </flux:header>
 
+    {{-- Main Content --}}
     {{ $slot }}
 
     @persist('toast')
