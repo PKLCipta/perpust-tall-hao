@@ -1,4 +1,3 @@
-
 <?php
 
 use App\Models\User;
@@ -9,8 +8,7 @@ use Illuminate\Validation\Rule;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-new class extends Component
-{
+new class extends Component {
     use WithPagination;
 
     public string $search = '';
@@ -23,12 +21,14 @@ new class extends Component
     public ?int $selectedUserId = null;
 
     public string $name = '';
+    public string $username = '';
     public string $email = '';
     public string $password = '';
     public string $password_confirmation = '';
     public string $role = 'peminjam';
 
     public string $editName = '';
+    public string $editUsername = '';
     public string $editEmail = '';
     public string $editPassword = '';
     public string $editRole = 'peminjam';
@@ -50,6 +50,7 @@ new class extends Component
                 ->when($this->search, function ($query) {
                     $query->where(function ($q) {
                         $q->where('name', 'like', '%' . $this->search . '%')
+                            ->orWhere('username', 'like', '%' . $this->search . '%')
                             ->orWhere('email', 'like', '%' . $this->search . '%');
                     });
                 })
@@ -66,11 +67,20 @@ new class extends Component
     {
         $validated = $this->validate([
             'name' => ['required', 'string', 'max:255'],
+            'username' => [
+                'required',
+                'string',
+                'min:3',
+                'max:30',
+                'alpha_dash',
+                'unique:users,username',
+            ],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'role' => ['required', 'in:admin,petugas,peminjam'],
         ], [], [
             'name' => __('messages.users.full_name'),
+            'username' => __('Username'),
             'email' => __('messages.users.email'),
             'password' => __('messages.users.password'),
             'role' => __('messages.roles.label'),
@@ -81,6 +91,7 @@ new class extends Component
         try {
             User::create([
                 'name' => $validated['name'],
+                'username' => $validated['username'],
                 'email' => $validated['email'],
                 'password' => $validated['password'],
                 'role' => $validated['role'],
@@ -90,6 +101,7 @@ new class extends Component
 
             $this->reset([
                 'name',
+                'username',
                 'email',
                 'password',
                 'password_confirmation',
@@ -130,6 +142,7 @@ new class extends Component
 
             $this->selectedUserId = $user->id;
             $this->editName = $user->name;
+            $this->editUsername = $user->username;
             $this->editEmail = $user->email;
             $this->editRole = $user->role;
             $this->editPassword = '';
@@ -156,6 +169,14 @@ new class extends Component
 
         $validated = $this->validate([
             'editName' => ['required', 'string', 'max:255'],
+            'editUsername' => [
+                'required',
+                'string',
+                'min:3',
+                'max:30',
+                'alpha_dash',
+                Rule::unique('users', 'username')->ignore($user->id),
+            ],
             'editEmail' => [
                 'required',
                 'email',
@@ -166,6 +187,7 @@ new class extends Component
             'editPassword' => ['nullable', 'string', 'min:8'],
         ], [], [
             'editName' => __('messages.users.full_name'),
+            'editUsername' => __('Username'),
             'editEmail' => __('messages.users.email'),
             'editRole' => __('messages.roles.label'),
             'editPassword' => __('messages.users.password'),
@@ -177,6 +199,7 @@ new class extends Component
             $user = User::lockForUpdate()->findOrFail($this->selectedUserId);
 
             $user->name = $validated['editName'];
+            $user->username = $validated['editUsername'];
             $user->email = $validated['editEmail'];
             $user->role = $validated['editRole'];
 
@@ -193,6 +216,7 @@ new class extends Component
 
             $this->reset([
                 'editName',
+                'editUsername',
                 'editEmail',
                 'editPassword',
             ]);
@@ -314,7 +338,7 @@ new class extends Component
         </flux:callout>
     @endif
 
-    {{-- Toolbar: search + filter (kiri), tombol tambah (kanan) --}}
+    {{-- Toolbar --}}
     <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
             <div style="width:288px; max-width:100%;">
@@ -351,6 +375,9 @@ new class extends Component
 
             <flux:input :label="__('messages.users.full_name')" wire:model="name"
                 :placeholder="__('messages.users.full_name_placeholder')" />
+
+            <flux:input :label="__('Username')" wire:model="username"
+                placeholder="username" />
 
             <flux:input :label="__('messages.users.email')" type="email" wire:model="email"
                 :placeholder="__('messages.users.email_placeholder')" />
@@ -390,6 +417,8 @@ new class extends Component
 
             <flux:input :label="__('messages.users.full_name')" wire:model="editName"
                 :placeholder="__('messages.users.full_name_placeholder')" />
+
+            <flux:input :label="__('Username')" wire:model="editUsername" />
 
             <flux:input :label="__('messages.users.email')" type="email" wire:model="editEmail"
                 :placeholder="__('messages.users.email_placeholder')" />
@@ -447,6 +476,7 @@ new class extends Component
         <flux:table>
             <flux:table.columns>
                 <flux:table.column style="padding-left:1.5rem;">{{ __('messages.users.col_name') }}</flux:table.column>
+                <flux:table.column>{{ __('Username') }}</flux:table.column>
                 <flux:table.column>{{ __('messages.users.col_email') }}</flux:table.column>
                 <flux:table.column>{{ __('messages.users.col_role') }}</flux:table.column>
                 <flux:table.column>{{ __('messages.users.col_created') }}</flux:table.column>
@@ -460,6 +490,10 @@ new class extends Component
                     <flux:table.row :key="$user->id">
                         <flux:table.cell class="font-medium" style="padding-left:1.5rem;">
                             {{ $user->name }}
+                        </flux:table.cell>
+
+                        <flux:table.cell>
+                            {{ $user->username }}
                         </flux:table.cell>
 
                         <flux:table.cell>
@@ -494,7 +528,7 @@ new class extends Component
                     </flux:table.row>
                 @empty
                     <flux:table.row>
-                        <flux:table.cell colspan="5" style="text-align:center; padding:2rem;">
+                        <flux:table.cell colspan="6" style="text-align:center; padding:2rem;">
                             {{ __('messages.users.empty') }}
                         </flux:table.cell>
                     </flux:table.row>

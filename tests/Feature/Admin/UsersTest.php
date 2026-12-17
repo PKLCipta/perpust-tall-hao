@@ -1,4 +1,3 @@
-
 <?php
 
 use App\Models\User;
@@ -33,6 +32,7 @@ test('admin can create a user', function () {
     Livewire::test('admin.users.index')
         ->set('showCreateModal', true)
         ->set('name', 'Budi Santoso')
+        ->set('username', 'budi')
         ->set('email', 'budi@example.com')
         ->set('password', 'password123')
         ->set('password_confirmation', 'password123')
@@ -43,6 +43,7 @@ test('admin can create a user', function () {
 
     $this->assertDatabaseHas('users', [
         'name' => 'Budi Santoso',
+        'username' => 'budi',
         'email' => 'budi@example.com',
         'role' => 'peminjam',
     ]);
@@ -66,6 +67,7 @@ test('user email must be unique', function () {
     Livewire::test('admin.users.index')
         ->set('showCreateModal', true)
         ->set('name', 'Budi Santoso')
+        ->set('username', 'budi')
         ->set('email', 'budi@example.com')
         ->set('password', 'password123')
         ->set('password_confirmation', 'password123')
@@ -84,6 +86,7 @@ test('user password confirmation must match', function () {
     Livewire::test('admin.users.index')
         ->set('showCreateModal', true)
         ->set('name', 'Budi Santoso')
+        ->set('username', 'budi')
         ->set('email', 'budi@example.com')
         ->set('password', 'password123')
         ->set('password_confirmation', 'different123')
