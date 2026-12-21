@@ -25,6 +25,7 @@ class Loan extends Model
         'fine_amount',
         'status',
         'notes',
+        'is_staff_input',
     ];
 
     protected function casts(): array
@@ -34,6 +35,7 @@ class Loan extends Model
             'due_date' => 'date',
             'return_date' => 'date',
             'fine_amount' => 'integer',
+            'is_staff_input' => 'boolean',
         ];
     }
 
@@ -49,6 +51,7 @@ class Loan extends Model
                 'return_date',
                 'fine_amount',
                 'status',
+                'is_staff_input',
             ])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();

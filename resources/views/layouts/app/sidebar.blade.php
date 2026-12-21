@@ -8,7 +8,6 @@
             ['users', 'admin.users.index', 'admin.users.*', __('messages.user_data')],
             ['folder', 'admin.categories.index', 'admin.categories.*', __('messages.book_categories')],
             ['book-open', 'admin.books.index', 'admin.books.*', __('messages.book_collection')],
-            ['archive-box', 'admin.inventory.index', 'admin.inventory.*', __('messages.inventory.title')],
             ['clipboard-document-check', 'admin.loans.index', 'admin.loans.*', __('messages.loan_management')],
             ['clipboard-document-check', 'admin.activity-logs.index', 'admin.activity-logs.*', __('messages.activity_logs')],
             ['chart-bar', 'admin.analytics', 'admin.analytics', __('messages.analytics.title')],

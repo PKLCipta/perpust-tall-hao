@@ -9,6 +9,7 @@ use Flux\Flux;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -16,6 +17,9 @@ new class extends Component {
     use WithPagination;
 
     public string $activeTab = 'items';
+
+    #[Url(as: 'book')]
+    public ?int $book = null;
 
     // Filter
     public string $search = '';
@@ -281,6 +285,7 @@ new class extends Component {
 
         $items = BookItem::query()
             ->with(['book', 'batch'])
+            ->when($this->book !== null, fn ($q) => $q->where('book_id', $this->book))
             ->when($this->search, fn ($q) => $q->where(
                 fn ($q) => $q->where('barcode', 'like', $like($this->search))
                     ->orWhereHas('book', fn ($b) => $b->where('title', 'like', $like($this->search)))

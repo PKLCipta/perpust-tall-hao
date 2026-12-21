@@ -610,6 +610,18 @@ new class extends Component
 
                         <flux:table.cell align="end" style="padding-right:1.5rem;">
                             <div class="flex items-center justify-end gap-2">
+                                {{-- Kelola Inventaris --}}
+                                <flux:button
+                                    size="sm"
+                                    variant="ghost"
+                                    icon="archive-box"
+                                    :href="route('admin.inventory.index', ['book' => $book->id])"
+                                    wire:navigate
+                                >
+                                    Kelola Inventaris
+                                </flux:button>
+
+                                {{-- Edit Buku --}}
                                 <flux:button
                                     size="sm"
                                     variant="ghost"
@@ -618,6 +630,7 @@ new class extends Component
                                     :tooltip="__('messages.books.edit_tooltip')"
                                 />
 
+                                {{-- Hapus Buku --}}
                                 <flux:button
                                     size="sm"
                                     variant="ghost"
