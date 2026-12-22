@@ -1,0 +1,1786 @@
+[1mdiff --git "a/resources/views/components/peminjam/books/\342\232\241index.blade.php" "b/resources/views/components/peminjam/books/\342\232\241index.blade.php"[m
+[1mindex af5c40b..566932b 100755[m
+[1m--- "a/resources/views/components/peminjam/books/\342\232\241index.blade.php"[m
+[1m+++ "b/resources/views/components/peminjam/books/\342\232\241index.blade.php"[m
+[36m@@ -2,8 +2,10 @@[m
+ <?php[m
+ [m
+ use App\Models\Book;[m
+[32m+[m[32muse App\Models\BookItem;[m
+ use App\Models\Category;[m
+ use App\Models\Loan;[m
+[32m+[m[32muse App\Models\LoanItem;[m
+ use Illuminate\Support\Facades\DB;[m
+ use Illuminate\Validation\ValidationException;[m
+ use Livewire\Component;[m
+[36m@@ -17,10 +19,16 @@[m
+ [m
+     public string $categoryFilter = '';[m
+ [m
+[32m+[m[32m    public string $barcodeSearch = '';[m
+[32m+[m
+[32m+[m[32m    public ?string $searchedBarcode = null;[m
+[32m+[m
+     public bool $showBorrowModal = false;[m
+ [m
+     public ?int $selectedBookId = null;[m
+ [m
+[32m+[m[32m    public ?int $selectedBookItemId = null;[m
+[32m+[m
+     public int $quantity = 1;[m
+ [m
+     public function updatedSearch(): void[m
+[36m@@ -33,14 +41,52 @@[m [mpublic function updatedCategoryFilter(): void[m
+         $this->resetPage();[m
+     }[m
+ [m
+[32m+[m[32m    public function findBarcode(): void[m
+[32m+[m[32m    {[m
+[32m+[m[32m        $validated = $this->validate([[m
+[32m+[m[32m            'barcodeSearch' => ['required', 'string', 'max:255'],[m
+[32m+[m[32m        ]);[m
+[32m+[m
+[32m+[m[32m        $this->searchedBarcode = trim($validated['barcodeSearch']);[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    public function clearBarcodeSearch(): void[m
+[32m+[m[32m    {[m
+[32m+[m[32m        $this->resetValidation('barcodeSearch');[m
+[32m+[m[32m        $this->reset(['barcodeSearch', 'searchedBarcode']);[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    /**[m
+[32m+[m[32m     * Memeriksa apakah eksemplar sudah memiliki pengajuan aktif.[m
+[32m+[m[32m     */[m
+[32m+[m[32m    private function hasActiveBarcodeRequest(int $bookItemId): bool[m
+[32m+[m[32m    {[m
+[32m+[m[32m        return LoanItem::query()[m
+[32m+[m[32m            ->where('book_item_id', $bookItemId)[m
+[32m+[m[32m            ->whereHas('loan', fn ($query) => $query->whereIn([m
+[32m+[m[32m                'status',[m
+[32m+[m[32m                ['pending', 'approved', 'return_requested'][m
+[32m+[m[32m            ))[m
+[32m+[m[32m            ->exists();[m
+[32m+[m[32m    }[m
+[32m+[m
+     public function with(): array[m
+     {[m
+[32m+[m[32m        $barcodeItem = $this->searchedBarcode[m
+[32m+[m[32m            ? BookItem::query()[m
+[32m+[m[32m                ->with('book.category')[m
+[32m+[m[32m                ->where('barcode', $this->searchedBarcode)[m
+[32m+[m[32m                ->whereHas('book', fn ($query) => $query->where('is_catalogued', true))[m
+[32m+[m[32m                ->first()[m
+[32m+[m[32m            : null;[m
+[32m+[m
+         return [[m
+             'books' => Book::query()[m
+                 ->where('is_catalogued', true)[m
+                 ->with('category')[m
+                 ->withCount([[m
+[31m-                    'items as available_stock' => fn ($query) => $query->where('status', 'available'),[m
+[32m+[m[32m                    'items as available_stock' => fn ($query) => $query[m
+[32m+[m[32m                        ->where('status', BookItem::STATUS_AVAILABLE),[m
+                 ])[m
+                 ->when($this->search !== '', function ($query) {[m
+                     $query->where(function ($q) {[m
+[36m@@ -62,16 +108,26 @@[m [mpublic function with(): array[m
+                     ->where('is_catalogued', true)[m
+                     ->with('category')[m
+                     ->withCount([[m
+[31m-                        'items as available_stock' => fn ($query) => $query->where('status', 'available'),[m
+[32m+[m[32m                        'items as available_stock' => fn ($query) => $query[m
+[32m+[m[32m                            ->where('status', BookItem::STATUS_AVAILABLE),[m
+                     ])[m
+                     ->find($this->selectedBookId)[m
+                 : null,[m
+[32m+[m
+[32m+[m[32m            'selectedBookItem' => $this->selectedBookItemId[m
+[32m+[m[32m                ? BookItem::query()[m
+[32m+[m[32m                    ->with('book')[m
+[32m+[m[32m                    ->find($this->selectedBookItemId)[m
+[32m+[m[32m                : null,[m
+[32m+[m
+[32m+[m[32m            'barcodeItem' => $barcodeItem,[m
+[32m+[m
+[32m+[m[32m            'barcodeAlreadyRequested' => $barcodeItem[m
+[32m+[m[32m                ? $this->hasActiveBarcodeRequest($barcodeItem->id)[m
+[32m+[m[32m                : false,[m
+         ];[m
+     }[m
+ [m
+[31m-    /**[m
+[31m-     * Memastikan pengguna sudah login dan berperan sebagai peminjam.[m
+[31m-     */[m
+     private function ensureBorrower(): bool[m
+     {[m
+         if (! auth()->check()) {[m
+[36m@@ -86,9 +142,10 @@[m [mprivate function ensureBorrower(): bool[m
+     }[m
+ [m
+     /**[m
+[31m-     * Membuka modal pengajuan peminjaman.[m
+[32m+[m[32m     * Membuka modal peminjaman.[m
+[32m+[m[32m     * Jika bookItemId diberikan, peminjaman menggunakan eksemplar barcode tertentu.[m
+      */[m
+[31m-    public function openBorrowModal(int $bookId): void[m
+[32m+[m[32m    public function openBorrowModal(int $bookId, ?int $bookItemId = null): void[m
+     {[m
+         if (! $this->ensureBorrower()) {[m
+             return;[m
+[36m@@ -97,31 +154,54 @@[m [mpublic function openBorrowModal(int $bookId): void[m
+         $book = Book::query()[m
+             ->where('is_catalogued', true)[m
+             ->withCount([[m
+[31m-                'items as available_stock' => fn ($query) => $query->where('status', 'available'),[m
+[32m+[m[32m                'items as available_stock' => fn ($query) => $query[m
+[32m+[m[32m                    ->where('status', BookItem::STATUS_AVAILABLE),[m
+             ])[m
+             ->findOrFail($bookId);[m
+ [m
+[31m-        if ($book->available_stock < 1) {[m
+[31m-            session()->flash('error', __('messages.stock_empty_message'));[m
+[32m+[m[32m        if ($bookItemId !== null) {[m
+[32m+[m[32m            $bookItem = BookItem::query()[m
+[32m+[m[32m                ->whereKey($bookItemId)[m
+[32m+[m[32m                ->where('book_id', $book->id)[m
+[32m+[m[32m                ->where('status', BookItem::STATUS_AVAILABLE)[m
+[32m+[m[32m                ->first();[m
+ [m
+[31m-            return;[m
+[32m+[m[32m            if (! $bookItem || $this->hasActiveBarcodeRequest($bookItem->id)) {[m
+[32m+[m[32m                session()->flash('error', 'Eksemplar barcode tersebut sudah tidak tersedia untuk diajukan.');[m
+[32m+[m
+[32m+[m[32m                return;[m
+[32m+[m[32m            }[m
+[32m+[m
+[32m+[m[32m            $this->selectedBookItemId = $bookItem->id;[m
+[32m+[m[32m            $this->quantity = 1;[m
+[32m+[m[32m        } else {[m
+[32m+[m[32m            if ($book->available_stock < 1) {[m
+[32m+[m[32m                session()->flash('error', __('messages.stock_empty_message'));[m
+[32m+[m
+[32m+[m[32m                return;[m
+[32m+[m[32m            }[m
+[32m+[m
+[32m+[m[32m            $this->selectedBookItemId = null;[m
+[32m+[m[32m            $this->quantity = 1;[m
+         }[m
+ [m
+         $this->selectedBookId = $book->id;[m
+[31m-        $this->quantity = 1;[m
+ [m
+         $this->resetValidation();[m
+ [m
+         $this->showBorrowModal = true;[m
+     }[m
+ [m
+[31m-    /**[m
+[31m-     * Menutup modal peminjaman.[m
+[31m-     */[m
+     public function closeBorrowModal(): void[m
+     {[m
+         $this->showBorrowModal = false;[m
+[31m-        $this->selectedBookId = null;[m
+[32m+[m
+[32m+[m[32m        $this->reset([[m
+[32m+[m[32m            'selectedBookId',[m
+[32m+[m[32m            'selectedBookItemId',[m
+[32m+[m[32m            'quantity',[m
+[32m+[m[32m        ]);[m
+[32m+[m
+         $this->quantity = 1;[m
+ [m
+         $this->resetValidation();[m
+[36m@@ -136,39 +216,81 @@[m [mpublic function borrow(): void[m
+             return;[m
+         }[m
+ [m
+[31m-        $this->validate([[m
+[32m+[m[32m        $validated = $this->validate([[m
+             'selectedBookId' => ['required', 'integer', 'exists:books,id'],[m
+[32m+[m[32m            'selectedBookItemId' => ['nullable', 'integer', 'exists:book_items,id'],[m
+             'quantity' => ['required', 'integer', 'min:1'],[m
+         ]);[m
+ [m
+[32m+[m[32m        if ([m
+[32m+[m[32m            $validated['selectedBookItemId'] !== null[m
+[32m+[m[32m            && $validated['quantity'] !== 1[m
+[32m+[m[32m        ) {[m
+[32m+[m[32m            throw ValidationException::withMessages([[m
+[32m+[m[32m                'quantity' => 'Peminjaman menggunakan barcode hanya berlaku untuk satu eksemplar.',[m
+[32m+[m[32m            ]);[m
+[32m+[m[32m        }[m
+[32m+[m
+         $user = auth()->user();[m
+ [m
+[31m-        DB::transaction(function () use ($user) {[m
+[31m-            $book = Book::whereKey($this->selectedBookId)[m
+[32m+[m[32m        DB::transaction(function () use ($user, $validated) {[m
+[32m+[m[32m            $book = Book::query()[m
+[32m+[m[32m                ->whereKey($validated['selectedBookId'])[m
+                 ->where('is_catalogued', true)[m
+                 ->lockForUpdate()[m
+                 ->firstOrFail();[m
+ [m
+[31m-            $availableStock = $book->items()[m
+[31m-                ->where('status', 'available')[m
+[31m-                ->count();[m
+[31m-[m
+[31m-            if ($availableStock < 1) {[m
+[31m-                throw ValidationException::withMessages([[m
+[31m-                    'quantity' => __('messages.stock_empty_message'),[m
+[31m-                ]);[m
+[31m-            }[m
+[31m-[m
+[31m-            if ($this->quantity > $availableStock) {[m
+[31m-                throw ValidationException::withMessages([[m
+[31m-                    'quantity' => __('messages.insufficient_stock'),[m
+[31m-                ]);[m
+[32m+[m[32m            $barcode = null;[m
+[32m+[m
+[32m+[m[32m            if ($validated['selectedBookItemId'] !== null) {[m
+[32m+[m[32m                // Kunci eksemplar yang barcode-nya dipilih.[m
+[32m+[m[32m                $bookItem = BookItem::query()[m
+[32m+[m[32m                    ->whereKey($validated['selectedBookItemId'])[m
+[32m+[m[32m                    ->where('book_id', $book->id)[m
+[32m+[m[32m                    ->where('status', BookItem::STATUS_AVAILABLE)[m
+[32m+[m[32m                    ->lockForUpdate()[m
+[32m+[m[32m                    ->first();[m
+[32m+[m
+[32m+[m[32m                if (! $bookItem) {[m
+[32m+[m[32m                    throw ValidationException::withMessages([[m
+[32m+[m[32m                        'quantity' => 'Eksemplar dengan barcode tersebut sudah tidak tersedia.',[m
+[32m+[m[32m                    ]);[m
+[32m+[m[32m                }[m
+[32m+[m
+[32m+[m[32m                // Cegah pengajuan aktif menggunakan eksemplar yang sama.[m
+[32m+[m[32m                if ($this->hasActiveBarcodeRequest($bookItem->id)) {[m
+[32m+[m[32m                    throw ValidationException::withMessages([[m
+[32m+[m[32m                        'quantity' => 'Eksemplar barcode tersebut sudah memiliki pengajuan aktif.',[m
+[32m+[m[32m                    ]);[m
+[32m+[m[32m                }[m
+[32m+[m
+[32m+[m[32m                $quantity = 1;[m
+[32m+[m[32m                $barcode = $bookItem->barcode;[m
+[32m+[m[32m            } else {[m
+[32m+[m[32m                // Peminjaman biasa melalui katalog.[m
+[32m+[m[32m                $availableStock = $book->items()[m
+[32m+[m[32m                    ->where('status', BookItem::STATUS_AVAILABLE)[m
+[32m+[m[32m                    ->count();[m
+[32m+[m
+[32m+[m[32m                if ($availableStock < 1) {[m
+[32m+[m[32m                    throw ValidationException::withMessages([[m
+[32m+[m[32m                        'quantity' => __('messages.stock_empty_message'),[m
+[32m+[m[32m                    ]);[m
+[32m+[m[32m                }[m
+[32m+[m
+[32m+[m[32m                if ($validated['quantity'] > $availableStock) {[m
+[32m+[m[32m                    throw ValidationException::withMessages([[m
+[32m+[m[32m                        'quantity' => __('messages.insufficient_stock'),[m
+[32m+[m[32m                    ]);[m
+[32m+[m[32m                }[m
+[32m+[m
+[32m+[m[32m                $quantity = $validated['quantity'];[m
+             }[m
+ [m
+             $loan = Loan::create([[m
+                 'user_id' => $user->id,[m
+                 'book_id' => $book->id,[m
+[31m-                'quantity' => $this->quantity,[m
+[32m+[m[32m                'quantity' => $quantity,[m
+                 'loan_date' => now()->toDateString(),[m
+                 'due_date' => null,[m
+                 'return_date' => null,[m
+[36m@@ -176,17 +298,27 @@[m [mpublic function borrow(): void[m
+                 'fine_amount' => 0,[m
+             ]);[m
+ [m
+[32m+[m[32m            // Simpan eksemplar yang diminta melalui barcode.[m
+[32m+[m[32m            // Status BookItem tetap available sampai disetujui petugas.[m
+[32m+[m[32m            if ($validated['selectedBookItemId'] !== null) {[m
+[32m+[m[32m                LoanItem::create([[m
+[32m+[m[32m                    'loan_id' => $loan->id,[m
+[32m+[m[32m                    'book_item_id' => $validated['selectedBookItemId'],[m
+[32m+[m[32m                ]);[m
+[32m+[m[32m            }[m
+[32m+[m
+             activity()[m
+                 ->causedBy($user)[m
+                 ->performedOn($loan)[m
+                 ->event('borrow_requested')[m
+                 ->withProperties([[m
+                     'book_title' => $book->title,[m
+[31m-                    'quantity' => $this->quantity,[m
+[32m+[m[32m                    'quantity' => $quantity,[m
+[32m+[m[32m                    'barcode' => $barcode,[m
+                 ])[m
+                 ->log([m
+                     "{$user->name} mengajukan peminjaman buku \"{$book->title}\""[m
+[31m-                    ." sebanyak {$this->quantity} eksemplar"[m
+[32m+[m[32m                    ." sebanyak {$quantity} eksemplar"[m
+                 );[m
+         });[m
+ [m
+[36m@@ -197,6 +329,22 @@[m [mpublic function borrow(): void[m
+ };[m
+ ?>[m
+ [m
+[32m+[m[32m@php[m
+[32m+[m[32m    $barcodeStatus = [[m
+[32m+[m[32m        'available' => ['Tersedia', 'green'],[m
+[32m+[m[32m        'borrowed' => ['Dipinjam', 'amber'],[m
+[32m+[m[32m        'damaged' => ['Rusak', 'red'],[m
+[32m+[m[32m        'lost' => ['Hilang', 'zinc'],[m
+[32m+[m[32m    ];[m
+[32m+[m
+[32m+[m[32m    $barcodeCondition = [[m
+[32m+[m[32m        'new' => 'Baru',[m
+[32m+[m[32m        'good' => 'Baik',[m
+[32m+[m[32m        'lightly_damaged' => 'Rusak Ringan',[m
+[32m+[m[32m        'heavily_damaged' => 'Rusak Berat',[m
+[32m+[m[32m    ];[m
+[32m+[m[32m@endphp[m
+[32m+[m
+ <div class="flex flex-col gap-6">[m
+ [m
+     {{-- Header --}}[m
+[36m@@ -233,7 +381,6 @@[m [mpublic function borrow(): void[m
+ [m
+     {{-- Search dan Filter --}}[m
+     <div class="flex items-center justify-between gap-3 flex-wrap">[m
+[31m-[m
+         <div class="flex items-center gap-3 flex-wrap">[m
+ [m
+             <div class="w-80 max-w-full">[m
+[36m@@ -247,7 +394,6 @@[m [mpublic function borrow(): void[m
+ [m
+             <div class="w-56 max-w-full">[m
+                 <flux:select wire:model.live="categoryFilter">[m
+[31m-[m
+                     <flux:select.option value="">[m
+                         {{ __('messages.all_categories') }}[m
+                     </flux:select.option>[m
+[36m@@ -257,12 +403,154 @@[m [mpublic function borrow(): void[m
+                             {{ $category->name }}[m
+                         </flux:select.option>[m
+                     @endforeach[m
+[31m-[m
+                 </flux:select>[m
+             </div>[m
+ [m
+         </div>[m
+[32m+[m[32m    </div>[m
+[32m+[m
+[32m+[m[32m    {{-- Pencarian Barcode --}}[m
+[32m+[m[32m    <div[m
+[32m+[m[32m        class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700"[m
+[32m+[m[32m        style="display:flex; flex-direction:column; gap:1rem;"[m
+[32m+[m[32m    >[m
+[32m+[m[32m        <div>[m
+[32m+[m[32m            <flux:heading size="lg">Cari Buku dengan Barcode</flux:heading>[m
+[32m+[m
+[32m+[m[32m            <flux:text class="mt-1">[m
+[32m+[m[32m                Masukkan kode barcode eksemplar untuk melihat informasi buku.[m
+[32m+[m[32m            </flux:text>[m
+[32m+[m[32m        </div>[m
+[32m+[m
+[32m+[m[32m        <form wire:submit="findBarcode" class="flex flex-wrap items-start gap-2">[m
+[32m+[m[32m            <div class="w-full max-w-md">[m
+[32m+[m[32m                <flux:input[m
+[32m+[m[32m                    wire:model="barcodeSearch"[m
+[32m+[m[32m                    placeholder="Masukkan kode barcode"[m
+[32m+[m[32m                    icon="magnifying-glass"[m
+[32m+[m[32m                    clearable[m
+[32m+[m[32m                />[m
+[32m+[m
+[32m+[m[32m                <flux:error name="barcodeSearch" />[m
+[32m+[m[32m            </div>[m
+[32m+[m
+[32m+[m[32m            <flux:button type="submit" variant="primary">[m
+[32m+[m[32m                Cari Barcode[m
+[32m+[m[32m            </flux:button>[m
+[32m+[m
+[32m+[m[32m            @if ($searchedBarcode)[m
+[32m+[m[32m                <flux:button[m
+[32m+[m[32m                    type="button"[m
+[32m+[m[32m                    variant="ghost"[m
+[32m+[m[32m                    wire:click="clearBarcodeSearch"[m
+[32m+[m[32m                >[m
+[32m+[m[32m                    Hapus[m
+[32m+[m[32m                </flux:button>[m
+[32m+[m[32m            @endif[m
+[32m+[m[32m        </form>[m
+[32m+[m
+[32m+[m[32m        {{-- Hasil Pencarian Barcode --}}[m
+[32m+[m[32m        @if ($searchedBarcode)[m
+[32m+[m
+[32m+[m[32m            @if ($barcodeItem)[m
+[32m+[m
+[32m+[m[32m                @php[m
+[32m+[m[32m                    $itemBook = $barcodeItem->book;[m
+[32m+[m[32m                    $itemStatus = $barcodeStatus[$barcodeItem->status][m
+[32m+[m[32m                        ?? [$barcodeItem->status, 'zinc'];[m
+[32m+[m
+[32m+[m[32m                    $details = [[m
+[32m+[m[32m                        'Kategori' => $itemBook->category?->name ?? __('messages.no_category'),[m
+[32m+[m[32m                        'Penerbit' => $itemBook->publisher ?: '-',[m
+[32m+[m[32m                        'Tahun terbit' => $itemBook->publication_year ?: '-',[m
+[32m+[m[32m                        'Barcode' => $barcodeItem->barcode,[m
+[32m+[m[32m                        'Kondisi' => $barcodeCondition[$barcodeItem->condition][m
+[32m+[m[32m                            ?? $barcodeItem->condition,[m
+[32m+[m[32m                    ];[m
+[32m+[m[32m                @endphp[m
+[32m+[m
+[32m+[m[32m                <div[m
+[32m+[m[32m                    class="rounded-lg bg-zinc-100 p-4 dark:bg-zinc-800"[m
+[32m+[m[32m                    style="display:flex; flex-wrap:wrap; gap:1.25rem;"[m
+[32m+[m[32m                >[m
+[32m+[m[32m                    {{-- Sampul --}}[m
+[32m+[m[32m                    <img[m
+[32m+[m[32m                        src="https://picsum.photos/seed/book-{{ $itemBook->id }}/300/400"[m
+[32m+[m[32m                        alt="Sampul {{ $itemBook->title }}"[m
+[32m+[m[32m                        class="rounded-lg object-cover"[m
+[32m+[m[32m                        style="width:96px; height:128px;"[m
+[32m+[m[32m                    >[m
+[32m+[m
+[32m+[m[32m                    <div style="flex:1; min-width:240px;">[m
+[32m+[m
+[32m+[m[32m                        {{-- Judul, penulis, dan status --}}[m
+[32m+[m[32m                        <div class="flex flex-wrap items-start justify-between gap-3">[m
+[32m+[m[32m                            <div>[m
+[32m+[m[32m                                <flux:heading size="lg">[m
+[32m+[m[32m                                    {{ $itemBook->title }}[m
+[32m+[m[32m                                </flux:heading>[m
+[32m+[m
+[32m+[m[32m                                <flux:text class="mt-1">[m
+[32m+[m[32m                                    {{ $itemBook->author }}[m
+[32m+[m[32m                                </flux:text>[m
+[32m+[m[32m                            </div>[m
+[32m+[m
+[32m+[m[32m                            <flux:badge color="{{ $itemStatus[1] }}">[m
+[32m+[m[32m                                {{ $itemStatus[0] }}[m
+[32m+[m[32m                            </flux:badge>[m
+[32m+[m[32m                        </div>[m
+[32m+[m
+[32m+[m[32m                        {{-- Detail --}}[m
+[32m+[m[32m                        <dl style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:.75rem 1.5rem; margin-top:1rem;">[m
+[32m+[m[32m                            @foreach ($details as $label => $value)[m
+[32m+[m[32m                                <div>[m
+[32m+[m[32m                                    <dt class="text-xs text-zinc-500">[m
+[32m+[m[32m                                        {{ $label }}[m
+[32m+[m[32m                                    </dt>[m
+[32m+[m
+[32m+[m[32m                                    <dd class="mt-1 text-sm font-medium text-zinc-900 dark:text-white">[m
+[32m+[m[32m                                        {{ $value }}[m
+[32m+[m[32m                                    </dd>[m
+[32m+[m[32m                                </div>[m
+[32m+[m[32m                            @endforeach[m
+[32m+[m[32m                        </dl>[m
+[32m+[m
+[32m+[m[32m                        {{-- Ajukan peminjaman --}}[m
+[32m+[m[32m                        <div style="margin-top:1.25rem;">[m
+[32m+[m[32m                            @if ([m
+[32m+[m[32m                                $barcodeItem->status === 'available'[m
+[32m+[m[32m                                && ! $barcodeAlreadyRequested[m
+[32m+[m[32m                            )[m
+[32m+[m[32m                                <flux:button[m
+[32m+[m[32m                                    wire:click="openBorrowModal({{ $itemBook->id }}, {{ $barcodeItem->id }})"[m
+[32m+[m[32m                                    variant="primary"[m
+[32m+[m[32m                                    icon="plus"[m
+[32m+[m[32m                                >[m
+[32m+[m[32m                                    {{ __('messages.request_borrowing') }}[m
+[32m+[m[32m                                </flux:button>[m
+[32m+[m[32m                            @elseif ($barcodeAlreadyRequested)[m
+[32m+[m[32m                                <flux:button variant="filled" disabled>[m
+[32m+[m[32m                                    Sudah memiliki pengajuan aktif[m
+[32m+[m[32m                                </flux:button>[m
+[32m+[m[32m                            @else[m
+[32m+[m[32m                                <flux:button variant="filled" disabled>[m
+[32m+[m[32m                                    Eksemplar ini tidak tersedia[m
+[32m+[m[32m                                </flux:button>[m
+[32m+[m[32m                            @endif[m
+[32m+[m[32m                        </div>[m
+[32m+[m
+[32m+[m[32m                    </div>[m
+[32m+[m[32m                </div>[m
+[32m+[m
+[32m+[m[32m            @else[m
+[32m+[m
+[32m+[m[32m                <flux:callout variant="warning" icon="exclamation-triangle">[m
+[32m+[m[32m                    Barcode "{{ $searchedBarcode }}" tidak ditemukan.[m
+[32m+[m[32m                </flux:callout>[m
+[32m+[m
+[32m+[m[32m            @endif[m
+ [m
+[32m+[m[32m        @endif[m
+     </div>[m
+ [m
+     {{-- Katalog Buku --}}[m
+[36m@@ -294,32 +582,23 @@[m [mclass="h-full w-full object-cover transition duration-300 group-hover:scale-105"[m
+                 {{-- Informasi Buku --}}[m
+                 <div class="flex flex-1 flex-col gap-3 p-4">[m
+ [m
+[31m-                    {{-- Kategori dan Ketersediaan --}}[m
+                     <div class="flex items-center justify-between gap-2">[m
+[31m-[m
+                         <flux:badge size="sm" color="zinc">[m
+                             {{ $book->category?->name ?? __('messages.no_category') }}[m
+                         </flux:badge>[m
+ [m
+                         @if ($book->available_stock > 0)[m
+[31m-[m
+                             <flux:badge size="sm" color="green">[m
+                                 {{ __('messages.available') }}[m
+                             </flux:badge>[m
+[31m-[m
+                         @else[m
+[31m-[m
+                             <flux:badge size="sm" color="red">[m
+                                 {{ __('messages.out_of_stock') }}[m
+                             </flux:badge>[m
+[31m-[m
+                         @endif[m
+[31m-[m
+                     </div>[m
+ [m
+[31m-                    {{-- Judul dan Penulis --}}[m
+                     <div>[m
+[31m-[m
+                         <h3 class="line-clamp-2 font-semibold text-zinc-900 dark:text-white">[m
+                             {{ $book->title }}[m
+                         </h3>[m
+[36m@@ -327,16 +606,13 @@[m [mclass="h-full w-full object-cover transition duration-300 group-hover:scale-105"[m
+                         <p class="mt-1 text-sm text-zinc-500">[m
+                             {{ $book->author }}[m
+                         </p>[m
+[31m-[m
+                     </div>[m
+ [m
+                     {{-- Detail Buku --}}[m
+                     <div class="space-y-1 text-sm text-zinc-600 dark:text-zinc-400">[m
+ [m
+                         <div class="flex justify-between gap-2">[m
+[31m-                            <span>[m
+[31m-                                {{ __('messages.publisher') }}[m
+[31m-                            </span>[m
+[32m+[m[32m                            <span>{{ __('messages.publisher') }}</span>[m
+ [m
+                             <span class="text-right">[m
+                                 {{ $book->publisher ?: '-' }}[m
+[36m@@ -344,9 +620,7 @@[m [mclass="h-full w-full object-cover transition duration-300 group-hover:scale-105"[m
+                         </div>[m
+ [m
+                         <div class="flex justify-between gap-2">[m
+[31m-                            <span>[m
+[31m-                                {{ __('messages.publication_year') }}[m
+[31m-                            </span>[m
+[32m+[m[32m                            <span>{{ __('messages.publication_year') }}</span>[m
+ [m
+                             <span>[m
+                                 {{ $book->publication_year ?: '-' }}[m
+[36m@@ -354,9 +628,7 @@[m [mclass="h-full w-full object-cover transition duration-300 group-hover:scale-105"[m
+                         </div>[m
+ [m
+                         <div class="flex justify-between gap-2">[m
+[31m-                            <span>[m
+[31m-                                {{ __('messages.available_stock') }}[m
+[31m-                            </span>[m
+[32m+[m[32m                            <span>{{ __('messages.available_stock') }}</span>[m
+ [m
+                             <span class="font-semibold">[m
+                                 {{ $book->available_stock }}[m
+[36m@@ -369,7 +641,6 @@[m [mclass="h-full w-full object-cover transition duration-300 group-hover:scale-105"[m
+                     <div class="mt-auto border-t border-zinc-200 pt-3 dark:border-zinc-700">[m
+ [m
+                         @if ($book->available_stock > 0)[m
+[31m-[m
+                             <flux:button[m
+                                 wire:click="openBorrowModal({{ $book->id }})"[m
+                                 variant="primary"[m
+[36m@@ -378,9 +649,7 @@[m [mclass="w-full"[m
+                             >[m
+                                 {{ __('messages.request_borrowing') }}[m
+                             </flux:button>[m
+[31m-[m
+                         @else[m
+[31m-[m
+                             <flux:button[m
+                                 variant="filled"[m
+                                 class="w-full"[m
+[36m@@ -388,23 +657,19 @@[m [mclass="w-full"[m
+                             >[m
+                                 {{ __('messages.out_of_stock') }}[m
+                             </flux:button>[m
+[31m-[m
+                         @endif[m
+ [m
+                     </div>[m
+ [m
+                 </div>[m
+[31m-[m
+             </div>[m
+ [m
+         @empty[m
+ [m
+[31m-            {{-- Data Tidak Ditemukan --}}[m
+             <div[m
+                 class="rounded-xl border border-dashed border-zinc-300 p-10 text-center dark:border-zinc-700"[m
+                 style="grid-column:1 / -1;"[m
+             >[m
+[31m-[m
+                 <flux:icon.magnifying-glass class="mx-auto size-10 text-zinc-400" />[m
+ [m
+                 <flux:heading size="lg" class="mt-3">[m
+[36m@@ -414,7 +679,6 @@[m [mclass="rounded-xl border border-dashed border-zinc-300 p-10 text-center dark:bor[m
+                 <flux:text class="mt-1">[m
+                     {{ __('messages.book_not_found_description') }}[m
+                 </flux:text>[m
+[31m-[m
+             </div>[m
+ [m
+         @endforelse[m
+[36m@@ -425,22 +689,16 @@[m [mclass="rounded-xl border border-dashed border-zinc-300 p-10 text-center dark:bor[m
+     <div class="flex items-center justify-between gap-3 flex-wrap">[m
+ [m
+         <flux:text size="sm">[m
+[31m-[m
+             @if ($books->total() > 0)[m
+[31m-[m
+                 {{ __('messages.showing') }}[m
+                 {{ $books->firstItem() }} -[m
+                 {{ $books->lastItem() }}[m
+                 {{ __('messages.from') }}[m
+                 {{ $books->total() }}[m
+                 {{ __('messages.book_count') }}[m
+[31m-[m
+             @else[m
+[31m-[m
+                 {{ __('messages.no_data') }}[m
+[31m-[m
+             @endif[m
+[31m-[m
+         </flux:text>[m
+ [m
+         <div>[m
+[36m@@ -456,7 +714,6 @@[m [mclass="rounded-xl border border-dashed border-zinc-300 p-10 text-center dark:bor[m
+ [m
+             <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-zinc-900">[m
+ [m
+[31m-                {{-- Header Modal --}}[m
+                 <div class="mb-4 flex items-center justify-between">[m
+ [m
+                     <flux:heading size="lg">[m
+[36m@@ -500,6 +757,27 @@[m [mclass="rounded-xl border border-dashed border-zinc-300 p-10 text-center dark:bor[m
+ [m
+                 @endif[m
+ [m
+[32m+[m[32m                {{-- Informasi Barcode --}}[m
+[32m+[m[32m                @if ($selectedBookItem)[m
+[32m+[m
+[32m+[m[32m                    <div class="mb-4 rounded-lg border border-green-200 bg-green-50 p-3 dark:border-green-900 dark:bg-green-950">[m
+[32m+[m
+[32m+[m[32m                        <p class="text-sm font-medium text-green-700 dark:text-green-300">[m
+[32m+[m[32m                            Peminjaman menggunakan barcode[m
+[32m+[m[32m                        </p>[m
+[32m+[m
+[32m+[m[32m                        <p class="mt-1 text-sm text-zinc-700 dark:text-zinc-300">[m
+[32m+[m[32m                            Barcode: {{ $selectedBookItem->barcode }}[m
+[32m+[m[32m                        </p>[m
+[32m+[m
+[32m+[m[32m                        <p class="text-sm text-zinc-700 dark:text-zinc-300">[m
+[32m+[m[32m                            Jumlah peminjaman: 1 eksemplar[m
+[32m+[m[32m                        </p>[m
+[32m+[m
+[32m+[m[32m                    </div>[m
+[32m+[m
+[32m+[m[32m                @endif[m
+[32m+[m
+                 {{-- Form Pengajuan --}}[m
+                 <form wire:submit="borrow" class="space-y-4">[m
+ [m
+[36m@@ -513,18 +791,18 @@[m [mclass="rounded-xl border border-dashed border-zinc-300 p-10 text-center dark:bor[m
+                             type="number"[m
+                             wire:model="quantity"[m
+                             min="1"[m
+[32m+[m[32m                            :max="$selectedBookItem ? 1 : $selectedBook?->available_stock"[m
+[32m+[m[32m                            :disabled="$selectedBookItemId !== null"[m
+                         />[m
+ [m
+                         <flux:error name="quantity" />[m
+ [m
+                     </flux:field>[m
+ [m
+[31m-                    {{-- Informasi Persetujuan --}}[m
+                     <flux:callout variant="info" icon="information-circle">[m
+                         {{ __('messages.borrow_pending_info') }}[m
+                     </flux:callout>[m
+ [m
+[31m-                    {{-- Tombol Modal --}}[m
+                     <div class="flex justify-end gap-2">[m
+ [m
+                         <flux:button[m
+[36m@@ -539,8 +817,15 @@[m [mclass="rounded-xl border border-dashed border-zinc-300 p-10 text-center dark:bor[m
+                             type="submit"[m
+                             variant="primary"[m
+                             wire:loading.attr="disabled"[m
+[32m+[m[32m                            wire:target="borrow"[m
+                         >[m
+[31m-                            {{ __('messages.submit_request') }}[m
+[32m+[m[32m                            <span wire:loading.remove wire:target="borrow">[m
+[32m+[m[32m                                {{ __('messages.submit_request') }}[m
+[32m+[m[32m                            </span>[m
+[32m+[m
+[32m+[m[32m                            <span wire:loading wire:target="borrow">[m
+[32m+[m[32m                                Mengirim...[m
+[32m+[m[32m                            </span>[m
+                         </flux:button>[m
+ [m
+                     </div>[m
+[1mdiff --git "a/resources/views/components/petugas/loans/\342\232\241index.blade.php" "b/resources/views/components/petugas/loans/\342\232\241index.blade.php"[m
+[1mindex 83622f9..032d825 100755[m
+[1m--- "a/resources/views/components/petugas/loans/\342\232\241index.blade.php"[m
+[1m+++ "b/resources/views/components/petugas/loans/\342\232\241index.blade.php"[m
+[36m@@ -18,17 +18,21 @@[m
+     use WithPagination;[m
+ [m
+     public string $search = '';[m
+[31m-[m
+[32m+[m[32m    public string $bookSearch = '';[m
+     public string $statusFilter = '';[m
+[31m-[m
+     public bool $showCreateModal = false;[m
+[31m-[m
+     public ?int $borrowerId = null;[m
+[31m-[m
+     public ?int $bookId = null;[m
+[31m-[m
+[32m+[m[32m    public ?int $bookItemId = null;[m
+     public int $quantity = 1;[m
+ [m
+[32m+[m[32m    protected array $validationAttributes = [[m
+[32m+[m[32m        'borrowerId' => 'peminjam',[m
+[32m+[m[32m        'bookId' => 'buku',[m
+[32m+[m[32m        'bookItemId' => 'barcode',[m
+[32m+[m[32m        'quantity' => 'jumlah',[m
+[32m+[m[32m    ];[m
+[32m+[m
+     public function updatedSearch(): void[m
+     {[m
+         $this->resetPage();[m
+[36m@@ -39,21 +43,77 @@[m [mpublic function updatedStatusFilter(): void[m
+         $this->resetPage();[m
+     }[m
+ [m
+[32m+[m[32m    public function updatedBookSearch(): void[m
+[32m+[m[32m    {[m
+[32m+[m[32m        $this->reset(['bookId', 'bookItemId', 'quantity']);[m
+[32m+[m[32m        $this->resetValidation(['bookId', 'bookItemId', 'quantity']);[m
+[32m+[m
+[32m+[m[32m        $item = $this->findBarcodeItem();[m
+[32m+[m
+[32m+[m[32m        if ($item?->status === BookItem::STATUS_AVAILABLE && $item->book) {[m
+[32m+[m[32m            $this->bookId = $item->book_id;[m
+[32m+[m[32m            $this->bookItemId = $item->id;[m
+[32m+[m[32m        }[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    public function selectBook(int $id): void[m
+[32m+[m[32m    {[m
+[32m+[m[32m        $book = Book::query()[m
+[32m+[m[32m            ->whereKey($id)[m
+[32m+[m[32m            ->whereHas('items', fn ($query) => $query->where('status', BookItem::STATUS_AVAILABLE))[m
+[32m+[m[32m            ->firstOrFail();[m
+[32m+[m
+[32m+[m[32m        $this->reset(['bookItemId', 'quantity']);[m
+[32m+[m[32m        $this->resetValidation(['bookId', 'bookItemId', 'quantity']);[m
+[32m+[m
+[32m+[m[32m        $this->bookId = $book->id;[m
+[32m+[m[32m    }[m
+[32m+[m
+     public function openCreateModal(): void[m
+[32m+[m[32m    {[m
+[32m+[m[32m        $this->resetForm();[m
+[32m+[m[32m        $this->showCreateModal = true;[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    public function closeCreateModal(): void[m
+[32m+[m[32m    {[m
+[32m+[m[32m        $this->showCreateModal = false;[m
+[32m+[m[32m        $this->resetForm();[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    private function resetForm(): void[m
+     {[m
+         $this->resetValidation();[m
+[31m-        $this->reset(['borrowerId', 'bookId', 'quantity']);[m
+[32m+[m[32m        $this->reset([[m
+[32m+[m[32m            'borrowerId',[m
+[32m+[m[32m            'bookId',[m
+[32m+[m[32m            'bookItemId',[m
+[32m+[m[32m            'bookSearch',[m
+[32m+[m[32m            'quantity',[m
+[32m+[m[32m        ]);[m
+[32m+[m[32m    }[m
+ [m
+[31m-        $this->quantity = 1;[m
+[31m-        $this->showCreateModal = true;[m
+[32m+[m[32m    private function findBarcodeItem(): ?BookItem[m
+[32m+[m[32m    {[m
+[32m+[m[32m        $barcode = trim($this->bookSearch);[m
+[32m+[m
+[32m+[m[32m        return $barcode === ''[m
+[32m+[m[32m            ? null[m
+[32m+[m[32m            : BookItem::query()[m
+[32m+[m[32m                ->with('book')[m
+[32m+[m[32m                ->where('barcode', $barcode)[m
+[32m+[m[32m                ->first();[m
+     }[m
+ [m
+     public function with(): array[m
+     {[m
+[31m-        $availableItems = fn ($query) => $query->where([m
+[31m-            'status',[m
+[31m-            BookItem::STATUS_AVAILABLE[m
+[31m-        );[m
+[32m+[m[32m        $keyword = trim($this->bookSearch);[m
+[32m+[m[32m        $barcodeItem = $this->showCreateModal[m
+[32m+[m[32m            ? $this->findBarcodeItem()[m
+[32m+[m[32m            : null;[m
+[32m+[m
+[32m+[m[32m        $availableItems = fn ($query) =>[m
+[32m+[m[32m            $query->where('status', BookItem::STATUS_AVAILABLE);[m
+ [m
+         return [[m
+             'loans' => Loan::query()[m
+[36m@@ -61,30 +121,16 @@[m [mpublic function with(): array[m
+                 ->when($this->search, function ($query) {[m
+                     $query->where(function ($q) {[m
+                         $q->whereHas('user', function ($userQuery) {[m
+[31m-                            $userQuery->where([m
+[31m-                                'name',[m
+[31m-                                'like',[m
+[31m-                                "%{$this->search}%"[m
+[31m-                            )->orWhere([m
+[31m-                                'email',[m
+[31m-                                'like',[m
+[31m-                                "%{$this->search}%"[m
+[31m-                            );[m
+[32m+[m[32m                            $userQuery->where('name', 'like', "%{$this->search}%")[m
+[32m+[m[32m                                ->orWhere('email', 'like', "%{$this->search}%");[m
+                         })->orWhereHas('book', function ($bookQuery) {[m
+[31m-                            $bookQuery->where([m
+[31m-                                'title',[m
+[31m-                                'like',[m
+[31m-                                "%{$this->search}%"[m
+[31m-                            );[m
+[32m+[m[32m                            $bookQuery->where('title', 'like', "%{$this->search}%");[m
+                         });[m
+                     });[m
+                 })[m
+                 ->when([m
+                     $this->statusFilter,[m
+[31m-                    fn ($query) => $query->where([m
+[31m-                        'status',[m
+[31m-                        $this->statusFilter[m
+[31m-                    )[m
+[32m+[m[32m                    fn ($query) => $query->where('status', $this->statusFilter)[m
+                 )[m
+                 ->latest()[m
+                 ->paginate(10),[m
+[36m@@ -96,22 +142,34 @@[m [mpublic function with(): array[m
+                     ->get(['id', 'name', 'email'])[m
+                 : collect(),[m
+ [m
+[31m-            'books' => $this->showCreateModal[m
+[32m+[m[32m            'books' => $this->showCreateModal && $keyword !== '' && ! $barcodeItem[m
+                 ? Book::query()[m
+[31m-                    ->whereHas('items', $availableItems)[m
+                     ->withCount([[m
+                         'items as available_items_count' => $availableItems,[m
+                     ])[m
+[32m+[m[32m                    ->where(function ($query) use ($keyword) {[m
+[32m+[m[32m                        $query->where('title', 'like', "%{$keyword}%")[m
+[32m+[m[32m                            ->orWhere('author', 'like', "%{$keyword}%")[m
+[32m+[m[32m                            ->orWhere('publisher', 'like', "%{$keyword}%");[m
+[32m+[m[32m                    })[m
+[32m+[m[32m                    ->orderByDesc('available_items_count')[m
+                     ->orderBy('title')[m
+[32m+[m[32m                    ->limit(10)[m
+                     ->get()[m
+                 : collect(),[m
+[32m+[m
+[32m+[m[32m            'selectedBook' => $this->bookId[m
+[32m+[m[32m                ? Book::query()[m
+[32m+[m[32m                    ->withCount([[m
+[32m+[m[32m                        'items as available_items_count' => $availableItems,[m
+[32m+[m[32m                    ])[m
+[32m+[m[32m                    ->find($this->bookId)[m
+[32m+[m[32m                : null,[m
+[32m+[m
+[32m+[m[32m            'barcodeItem' => $barcodeItem,[m
+         ];[m
+     }[m
+ [m
+[31m-    /**[m
+[31m-     * Menjalankan operasi dalam transaksi.[m
+[31m-     * ValidationException diteruskan ke form, error lain dicatat ke log.[m
+[31m-     */[m
+     private function transact([m
+         callable $callback,[m
+         string $errorLog,[m
+[36m@@ -133,18 +191,35 @@[m [mprivate function transact([m
+                 'line' => $e->getLine(),[m
+             ]);[m
+ [m
+[31m-            session()->flash([m
+[31m-                'error',[m
+[31m-                __('messages.loan_operation_failed')[m
+[31m-            );[m
+[32m+[m[32m            session()->flash('error', __('messages.loan_operation_failed'));[m
+ [m
+             return false;[m
+         }[m
+     }[m
+ [m
+[32m+[m[32m    private function lockLoan(int $id): Loan[m
+[32m+[m[32m    {[m
+[32m+[m[32m        return Loan::with(['user', 'book'])[m
+[32m+[m[32m            ->whereKey($id)[m
+[32m+[m[32m            ->lockForUpdate()[m
+[32m+[m[32m            ->firstOrFail();[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    private function logLoan([m
+[32m+[m[32m        Loan $loan,[m
+[32m+[m[32m        string $event,[m
+[32m+[m[32m        string $message,[m
+[32m+[m[32m        array $properties = [][m
+[32m+[m[32m    ): void {[m
+[32m+[m[32m        activity()[m
+[32m+[m[32m            ->causedBy(auth()->user())[m
+[32m+[m[32m            ->performedOn($loan)[m
+[32m+[m[32m            ->event($event)[m
+[32m+[m[32m            ->withProperties($properties)[m
+[32m+[m[32m            ->log(auth()->user()->name . ' ' . $message);[m
+[32m+[m[32m    }[m
+[32m+[m
+     /**[m
+[31m-     * Mengambil dan mengunci item buku yang tersedia.[m
+[31m-     *[m
+      * @return Collection<int, BookItem>[m
+      */[m
+     private function lockAvailableItems([m
+[36m@@ -170,14 +245,10 @@[m [mprivate function lockAvailableItems([m
+     }[m
+ [m
+     /**[m
+[31m-     * Menandai item buku sebagai dipinjam dan menautkannya ke peminjaman.[m
+[31m-     *[m
+      * @param Collection<int, BookItem> $bookItems[m
+      */[m
+[31m-    private function markBorrowed([m
+[31m-        Loan $loan,[m
+[31m-        Collection $bookItems[m
+[31m-    ): void {[m
+[32m+[m[32m    private function markBorrowed(Loan $loan, Collection $bookItems): void[m
+[32m+[m[32m    {[m
+         foreach ($bookItems as $bookItem) {[m
+             $bookItem->update([[m
+                 'status' => BookItem::STATUS_BORROWED,[m
+[36m@@ -190,29 +261,21 @@[m [mprivate function markBorrowed([m
+         }[m
+     }[m
+ [m
+[31m-    /**[m
+[31m-     * Mencatat peminjaman langsung oleh petugas.[m
+[31m-     */[m
+     public function createLoan(): void[m
+     {[m
+         $validated = $this->validate([[m
+[31m-            'borrowerId' => [[m
+[31m-                'required',[m
+[31m-                'integer',[m
+[31m-                'exists:users,id',[m
+[31m-            ],[m
+[31m-            'bookId' => [[m
+[31m-                'required',[m
+[31m-                'integer',[m
+[31m-                'exists:books,id',[m
+[31m-            ],[m
+[31m-            'quantity' => [[m
+[31m-                'required',[m
+[31m-                'integer',[m
+[31m-                'min:1',[m
+[31m-            ],[m
+[32m+[m[32m            'borrowerId' => ['required', 'integer', 'exists:users,id'],[m
+[32m+[m[32m            'bookId' => ['required', 'integer', 'exists:books,id'],[m
+[32m+[m[32m            'bookItemId' => ['nullable', 'integer', 'exists:book_items,id'],[m
+[32m+[m[32m            'quantity' => ['required', 'integer', 'min:1'],[m
+         ]);[m
+ [m
+[32m+[m[32m        if ($validated['bookItemId'] && $validated['quantity'] !== 1) {[m
+[32m+[m[32m            throw ValidationException::withMessages([[m
+[32m+[m[32m                'quantity' => 'Peminjaman dengan barcode hanya berlaku untuk satu eksemplar.',[m
+[32m+[m[32m            ]);[m
+[32m+[m[32m        }[m
+[32m+[m
+         $saved = $this->transact(function () use ($validated) {[m
+             $borrower = User::query()[m
+                 ->whereKey($validated['borrowerId'])[m
+[36m@@ -231,16 +294,35 @@[m [mpublic function createLoan(): void[m
+                 ->lockForUpdate()[m
+                 ->firstOrFail();[m
+ [m
+[31m-            $bookItems = $this->lockAvailableItems([m
+[31m-                $book,[m
+[31m-                $validated['quantity'],[m
+[31m-                'quantity'[m
+[31m-            );[m
+[32m+[m[32m            if ($validated['bookItemId']) {[m
+[32m+[m[32m                $bookItem = BookItem::query()[m
+[32m+[m[32m                    ->whereKey($validated['bookItemId'])[m
+[32m+[m[32m                    ->where('book_id', $book->id)[m
+[32m+[m[32m                    ->where('status', BookItem::STATUS_AVAILABLE)[m
+[32m+[m[32m                    ->lockForUpdate()[m
+[32m+[m[32m                    ->first();[m
+[32m+[m
+[32m+[m[32m                if (! $bookItem) {[m
+[32m+[m[32m                    throw ValidationException::withMessages([[m
+[32m+[m[32m                        'bookSearch' => 'Eksemplar dengan barcode tersebut sudah tidak tersedia.',[m
+[32m+[m[32m                    ]);[m
+[32m+[m[32m                }[m
+[32m+[m
+[32m+[m[32m                $bookItems = new Collection([$bookItem]);[m
+[32m+[m[32m            } else {[m
+[32m+[m[32m                $bookItems = $this->lockAvailableItems([m
+[32m+[m[32m                    $book,[m
+[32m+[m[32m                    $validated['quantity'],[m
+[32m+[m[32m                    'quantity'[m
+[32m+[m[32m                );[m
+[32m+[m[32m            }[m
+[32m+[m
+[32m+[m[32m            $quantity = $bookItems->count();[m
+ [m
+             $loan = Loan::create([[m
+                 'user_id' => $borrower->id,[m
+                 'book_id' => $book->id,[m
+[31m-                'quantity' => $validated['quantity'],[m
+[32m+[m[32m                'quantity' => $quantity,[m
+                 'loan_date' => now()->toDateString(),[m
+                 'due_date' => now()->addDays(14)->toDateString(),[m
+                 'status' => 'approved',[m
+[36m@@ -250,50 +332,31 @@[m [mpublic function createLoan(): void[m
+ [m
+             $this->markBorrowed($loan, $bookItems);[m
+ [m
+[31m-            activity()[m
+[31m-                ->causedBy(auth()->user())[m
+[31m-                ->performedOn($loan)[m
+[31m-                ->event('created')[m
+[31m-                ->withProperties([[m
+[32m+[m[32m            $this->logLoan([m
+[32m+[m[32m                $loan,[m
+[32m+[m[32m                'created',[m
+[32m+[m[32m                "mencatat peminjaman buku \"{$book->title}\" atas nama {$borrower->name}",[m
+[32m+[m[32m                [[m
+                     'borrower' => $borrower->name,[m
+                     'book_title' => $book->title,[m
+[31m-                    'quantity' => $validated['quantity'],[m
+[32m+[m[32m                    'quantity' => $quantity,[m
+[32m+[m[32m                    'barcode' => $bookItems->first()->barcode,[m
+                     'input_by_staff' => true,[m
+[31m-                ])[m
+[31m-                ->log([m
+[31m-                    auth()->user()->name[m
+[31m-                    ." mencatat peminjaman buku \"{$book->title}\""[m
+[31m-                    ." atas nama {$borrower->name}"[m
+[31m-                );[m
+[32m+[m[32m                ][m
+[32m+[m[32m            );[m
+         }, 'Gagal mencatat peminjaman oleh petugas.');[m
+ [m
+         if ($saved) {[m
+[31m-            $this->reset([[m
+[31m-                'borrowerId',[m
+[31m-                'bookId',[m
+[31m-                'quantity',[m
+[31m-                'showCreateModal',[m
+[31m-            ]);[m
+[31m-[m
+[31m-            $this->quantity = 1;[m
+[32m+[m[32m            $this->closeCreateModal();[m
+ [m
+[31m-            session()->flash([m
+[31m-                'success',[m
+[31m-                'Peminjaman berhasil dicatat.'[m
+[31m-            );[m
+[32m+[m[32m            session()->flash('success', 'Peminjaman berhasil dicatat.');[m
+         }[m
+     }[m
+ [m
+[31m-    /**[m
+[31m-     * Menyetujui peminjaman biasa.[m
+[31m-     */[m
+     public function approve(int $id): void[m
+     {[m
+         $approved = $this->transact(function () use ($id) {[m
+[31m-            $loan = Loan::with(['user', 'book'])[m
+[31m-                ->whereKey($id)[m
+[31m-                ->lockForUpdate()[m
+[31m-                ->firstOrFail();[m
+[32m+[m[32m            $loan = $this->lockLoan($id);[m
+ [m
+             if ($loan->status !== 'pending') {[m
+                 throw ValidationException::withMessages([[m
+[36m@@ -307,11 +370,7 @@[m [mpublic function approve(int $id): void[m
+ [m
+             $this->markBorrowed([m
+                 $loan,[m
+[31m-                $this->lockAvailableItems([m
+[31m-                    $book,[m
+[31m-                    $loan->quantity,[m
+[31m-                    'approval'[m
+[31m-                )[m
+[32m+[m[32m                $this->lockAvailableItems($book, $loan->quantity, 'approval')[m
+             );[m
+ [m
+             $loan->update([[m
+[36m@@ -320,37 +379,22 @@[m [mpublic function approve(int $id): void[m
+                 'due_date' => now()->addDays(14)->toDateString(),[m
+             ]);[m
+ [m
+[31m-            activity()[m
+[31m-                ->causedBy(auth()->user())[m
+[31m-                ->performedOn($loan)[m
+[31m-                ->event('approved')[m
+[31m-                ->log([m
+[31m-                    auth()->user()->name[m
+[31m-                    ." menyetujui peminjaman buku \"{$book->title}\""[m
+[31m-                    ." oleh {$loan->user->name}"[m
+[31m-                );[m
+[31m-        }, 'Gagal menyetujui peminjaman.', [[m
+[31m-            'loan_id' => $id,[m
+[31m-        ]);[m
+[32m+[m[32m            $this->logLoan([m
+[32m+[m[32m                $loan,[m
+[32m+[m[32m                'approved',[m
+[32m+[m[32m                "menyetujui peminjaman buku \"{$book->title}\" oleh {$loan->user->name}"[m
+[32m+[m[32m            );[m
+[32m+[m[32m        }, 'Gagal menyetujui peminjaman.', ['loan_id' => $id]);[m
+ [m
+         if ($approved) {[m
+[31m-            session()->flash([m
+[31m-                'success',[m
+[31m-                __('messages.loan_approved_success')[m
+[31m-            );[m
+[32m+[m[32m            session()->flash('success', __('messages.loan_approved_success'));[m
+         }[m
+     }[m
+ [m
+[31m-    /**[m
+[31m-     * Menolak peminjaman.[m
+[31m-     */[m
+     public function reject(int $id): void[m
+     {[m
+         $rejected = $this->transact(function () use ($id) {[m
+[31m-            $loan = Loan::with(['user', 'book'])[m
+[31m-                ->whereKey($id)[m
+[31m-                ->lockForUpdate()[m
+[31m-                ->firstOrFail();[m
+[32m+[m[32m            $loan = $this->lockLoan($id);[m
+ [m
+             if ($loan->status !== 'pending') {[m
+                 throw ValidationException::withMessages([[m
+[36m@@ -362,51 +406,27 @@[m [mpublic function reject(int $id): void[m
+                 'status' => 'rejected',[m
+             ]);[m
+ [m
+[31m-            activity()[m
+[31m-                ->causedBy(auth()->user())[m
+[31m-                ->performedOn($loan)[m
+[31m-                ->event('rejected')[m
+[31m-                ->log([m
+[31m-                    auth()->user()->name[m
+[31m-                    ." menolak peminjaman buku \"{$loan->book->title}\""[m
+[31m-                    ." oleh {$loan->user->name}"[m
+[31m-                );[m
+[31m-        }, 'Gagal menolak peminjaman.', [[m
+[31m-            'loan_id' => $id,[m
+[31m-        ]);[m
+[32m+[m[32m            $this->logLoan([m
+[32m+[m[32m                $loan,[m
+[32m+[m[32m                'rejected',[m
+[32m+[m[32m                "menolak peminjaman buku \"{$loan->book->title}\" oleh {$loan->user->name}"[m
+[32m+[m[32m            );[m
+[32m+[m[32m        }, 'Gagal menolak peminjaman.', ['loan_id' => $id]);[m
+ [m
+         if ($rejected) {[m
+[31m-            session()->flash([m
+[31m-                'success',[m
+[31m-                __('messages.loan_rejected_success')[m
+[31m-            );[m
+[32m+[m[32m            session()->flash('success', __('messages.loan_rejected_success'));[m
+         }[m
+     }[m
+ [m
+[31m-    /**[m
+[31m-     * Mengonfirmasi pengembalian buku.[m
+[31m-     *[m
+[31m-     * Peminjaman biasa hanya dapat dikembalikan jika return_requested.[m
+[31m-     * Peminjaman yang dicatat petugas dapat dikembalikan langsung[m
+[31m-     * ketika statusnya approved.[m
+[31m-     */[m
+     public function returnBook(int $id): void[m
+     {[m
+         $returned = $this->transact(function () use ($id) {[m
+[31m-            $loan = Loan::with(['user', 'book'])[m
+[31m-                ->whereKey($id)[m
+[31m-                ->lockForUpdate()[m
+[31m-                ->firstOrFail();[m
+[31m-[m
+[31m-            $isStaffInputReturn = $loan->is_staff_input[m
+[31m-                && $loan->status === 'approved';[m
+[32m+[m[32m            $loan = $this->lockLoan($id);[m
+ [m
+[32m+[m[32m            $isStaffInputReturn = $loan->is_staff_input && $loan->status === 'approved';[m
+             $isRegularReturn = $loan->status === 'return_requested';[m
+ [m
+[31m-            if ([m
+[31m-                (! $isStaffInputReturn && ! $isRegularReturn)[m
+[31m-                || ! $loan->due_date[m
+[31m-            ) {[m
+[32m+[m[32m            if ((! $isStaffInputReturn && ! $isRegularReturn) || ! $loan->due_date) {[m
+                 throw ValidationException::withMessages([[m
+                     'return' => __('messages.invalid_return_request'),[m
+                 ]);[m
+[36m@@ -414,12 +434,7 @@[m [mpublic function returnBook(int $id): void[m
+ [m
+             $today = now()->startOfDay();[m
+             $dueDate = $loan->due_date->copy()->startOfDay();[m
+[31m-[m
+[31m-            $lateDays = max([m
+[31m-                0,[m
+[31m-                (int) $dueDate->diffInDays($today, false)[m
+[31m-            );[m
+[31m-[m
+[32m+[m[32m            $lateDays = max(0, (int) $dueDate->diffInDays($today, false));[m
+             $fineAmount = $lateDays * 2000;[m
+ [m
+             $loanItems = LoanItem::query()[m
+[36m@@ -456,76 +471,66 @@[m [mpublic function returnBook(int $id): void[m
+                 'fine_amount' => $fineAmount,[m
+             ]);[m
+ [m
+[31m-            activity()[m
+[31m-                ->causedBy(auth()->user())[m
+[31m-                ->performedOn($loan)[m
+[31m-                ->event('returned')[m
+[31m-                ->withProperties([[m
+[32m+[m[32m            $this->logLoan([m
+[32m+[m[32m                $loan,[m
+[32m+[m[32m                'returned',[m
+[32m+[m[32m                "mengonfirmasi pengembalian buku \"{$loan->book->title}\" dari {$loan->user->name}. Denda: Rp"[m
+[32m+[m[32m                    . number_format($fineAmount, 0, ',', '.'),[m
+[32m+[m[32m                [[m
+                     'book_title' => $loan->book->title,[m
+                     'borrower' => $loan->user->name,[m
+                     'fine_amount' => $fineAmount,[m
+                     'is_staff_input' => $loan->is_staff_input,[m
+[31m-                ])[m
+[31m-                ->log([m
+[31m-                    auth()->user()->name[m
+[31m-                    ." mengonfirmasi pengembalian buku"[m
+[31m-                    ." \"{$loan->book->title}\""[m
+[31m-                    ." dari {$loan->user->name}."[m
+[31m-                    ." Denda: Rp"[m
+[31m-                    .number_format($fineAmount, 0, ',', '.')[m
+[31m-                );[m
+[31m-        }, 'Gagal mengonfirmasi pengembalian buku.', [[m
+[31m-            'loan_id' => $id,[m
+[31m-        ]);[m
+[32m+[m[32m                ][m
+[32m+[m[32m            );[m
+[32m+[m[32m        }, 'Gagal mengonfirmasi pengembalian buku.', ['loan_id' => $id]);[m
+ [m
+         if ($returned) {[m
+[31m-            session()->flash([m
+[31m-                'success',[m
+[31m-                __('messages.return_confirmed_success')[m
+[31m-            );[m
+[32m+[m[32m            session()->flash('success', __('messages.return_confirmed_success'));[m
+         }[m
+     }[m
+ };[m
+ ?>[m
+ [m
+ @php[m
+[31m-    // Label dan warna badge status peminjaman.[m
+[32m+[m[32m    $keyword = trim($bookSearch);[m
+[32m+[m
+     $statusBadges = [[m
+         'pending' => [__('messages.status_waiting'), 'amber'],[m
+         'approved' => [__('messages.status_approved'), 'green'],[m
+         'rejected' => [__('messages.status_rejected'), 'red'],[m
+         'returned' => [__('messages.status_returned'), 'blue'],[m
+[31m-        'return_requested' => [[m
+[31m-            __('messages.status_return_verification'),[m
+[31m-            'yellow',[m
+[31m-        ],[m
+[32m+[m[32m        'return_requested' => [__('messages.status_return_verification'), 'yellow'],[m
+[32m+[m[32m    ];[m
+[32m+[m
+[32m+[m[32m    $barcodeStatus = [[m
+[32m+[m[32m        'available' => ['Tersedia', 'green'],[m
+[32m+[m[32m        'borrowed' => ['Dipinjam', 'amber'],[m
+[32m+[m[32m        'damaged' => ['Rusak', 'red'],[m
+[32m+[m[32m        'lost' => ['Hilang', 'zinc'],[m
+[32m+[m[32m    ];[m
+[32m+[m
+[32m+[m[32m    $barcodeCondition = [[m
+[32m+[m[32m        'new' => 'Baru',[m
+[32m+[m[32m        'good' => 'Baik',[m
+[32m+[m[32m        'lightly_damaged' => 'Rusak Ringan',[m
+[32m+[m[32m        'heavily_damaged' => 'Rusak Berat',[m
+     ];[m
+ @endphp[m
+ [m
+ <div class="flex flex-col gap-6">[m
+ [m
+[31m-    {{-- Header --}}[m
+     <div class="flex items-center justify-between gap-3 flex-wrap">[m
+         <div>[m
+[31m-            <flux:heading size="xl">[m
+[31m-                {{ __('messages.loan_data') }}[m
+[31m-            </flux:heading>[m
+[31m-[m
+[31m-            <flux:text class="mt-1">[m
+[31m-                {{ __('messages.manage_loans_description') }}[m
+[31m-            </flux:text>[m
+[32m+[m[32m            <flux:heading size="xl">{{ __('messages.loan_data') }}</flux:heading>[m
+[32m+[m[32m            <flux:text class="mt-1">{{ __('messages.manage_loans_description') }}</flux:text>[m
+         </div>[m
+ [m
+[31m-        <flux:button[m
+[31m-            variant="primary"[m
+[31m-            icon="plus"[m
+[31m-            wire:click="openCreateModal"[m
+[31m-        >[m
+[32m+[m[32m        <flux:button variant="primary" icon="plus" wire:click="openCreateModal">[m
+             Catat Peminjaman[m
+         </flux:button>[m
+     </div>[m
+ [m
+[31m-    {{-- Notifikasi --}}[m
+     @if (session('success'))[m
+         <flux:callout variant="success" icon="check-circle">[m
+             {{ session('success') }}[m
+[36m@@ -546,30 +551,22 @@[m [mpublic function returnBook(int $id): void[m
+         @enderror[m
+     @endforeach[m
+ [m
+[31m-    {{-- Modal Input Peminjaman --}}[m
+     <flux:modal wire:model="showCreateModal" class="md:w-[500px]">[m
+         <form wire:submit="createLoan" class="space-y-6">[m
+ [m
+             <div>[m
+[31m-                <flux:heading size="lg">[m
+[31m-                    Catat Peminjaman[m
+[31m-                </flux:heading>[m
+[31m-[m
+[32m+[m[32m                <flux:heading size="lg">Catat Peminjaman</flux:heading>[m
+                 <flux:text class="mt-1">[m
+                     Masukkan data peminjaman atas nama peminjam.[m
+                 </flux:text>[m
+             </div>[m
+ [m
+[31m-            {{-- Pilih Peminjam --}}[m
+             <flux:field>[m
+[31m-                <flux:label>[m
+[31m-                    {{ __('messages.borrower') }}[m
+[31m-                </flux:label>[m
+[32m+[m[32m                <flux:label>{{ __('messages.borrower') }}</flux:label>[m
+[32m+[m
+[32m+[m[32m                <flux:select wire:model="borrowerId">[m
+[32m+[m[32m                    <flux:select.option value="">Pilih akun peminjam</flux:select.option>[m
+ [m
+[31m-                <flux:select[m
+[31m-                    wire:model="borrowerId"[m
+[31m-                    placeholder="Pilih akun peminjam"[m
+[31m-                >[m
+                     @foreach ($borrowers as $borrower)[m
+                         <flux:select.option value="{{ $borrower->id }}">[m
+                             {{ $borrower->name }} ({{ $borrower->email }})[m
+[36m@@ -580,40 +577,135 @@[m [mpublic function returnBook(int $id): void[m
+                 <flux:error name="borrowerId" />[m
+             </flux:field>[m
+ [m
+[31m-            {{-- Pilih Buku --}}[m
+             <flux:field>[m
+[31m-                <flux:label>[m
+[31m-                    {{ __('messages.book_title') }}[m
+[31m-                </flux:label>[m
+[32m+[m[32m                <flux:label>{{ __('messages.book_title') }}</flux:label>[m
+ [m
+[31m-                <flux:select[m
+[31m-                    wire:model="bookId"[m
+[31m-                    placeholder="Pilih buku"[m
+[31m-                >[m
+[31m-                    @foreach ($books as $book)[m
+[31m-                        <flux:select.option value="{{ $book->id }}">[m
+[31m-                            {{ $book->title }}[m
+[31m-                            (Tersedia: {{ $book->available_items_count }})[m
+[31m-                        </flux:select.option>[m
+[31m-                    @endforeach[m
+[31m-                </flux:select>[m
+[32m+[m[32m                <flux:input[m
+[32m+[m[32m                    wire:model.live.debounce.300ms="bookSearch"[m
+[32m+[m[32m                    placeholder="Cari judul buku atau masukkan barcode"[m
+[32m+[m[32m                    icon="magnifying-glass"[m
+[32m+[m[32m                    clearable[m
+[32m+[m[32m                />[m
+ [m
+[32m+[m[32m                <flux:error name="bookSearch" />[m
+                 <flux:error name="bookId" />[m
+[32m+[m[32m                <flux:error name="bookItemId" />[m
+[32m+[m
+[32m+[m[32m                @if ($barcodeItem)[m
+[32m+[m[32m                    @php[m
+[32m+[m[32m                        $itemStatus = $barcodeStatus[$barcodeItem->status][m
+[32m+[m[32m                            ?? [$barcodeItem->status, 'zinc'];[m
+[32m+[m[32m                    @endphp[m
+[32m+[m
+[32m+[m[32m                    <div class="mt-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">[m
+[32m+[m[32m                        <div class="flex items-start justify-between gap-3">[m
+[32m+[m[32m                            <div>[m
+[32m+[m[32m                                <p class="font-medium text-zinc-900 dark:text-white">[m
+[32m+[m[32m                                    {{ $barcodeItem->book?->title ?? 'Buku tidak ditemukan' }}[m
+[32m+[m[32m                                </p>[m
+[32m+[m
+[32m+[m[32m                                <p class="mt-1 text-sm text-zinc-500">[m
+[32m+[m[32m                                    Barcode: {{ $barcodeItem->barcode }}[m
+[32m+[m[32m                                </p>[m
+[32m+[m
+[32m+[m[32m                                <p class="text-sm text-zinc-500">[m
+[32m+[m[32m                                    Kondisi:[m
+[32m+[m[32m                                    {{ $barcodeCondition[$barcodeItem->condition] ?? $barcodeItem->condition }}[m
+[32m+[m[32m                                </p>[m
+[32m+[m[32m                            </div>[m
+[32m+[m
+[32m+[m[32m                            <flux:badge color="{{ $itemStatus[1] }}">[m
+[32m+[m[32m                                {{ $itemStatus[0] }}[m
+[32m+[m[32m                            </flux:badge>[m
+[32m+[m[32m                        </div>[m
+[32m+[m
+[32m+[m[32m                        @if ($bookItemId === $barcodeItem->id)[m
+[32m+[m[32m                            <p class="mt-3 text-sm font-medium text-green-600 dark:text-green-400">[m
+[32m+[m[32m                                Eksemplar dipilih. Jumlah peminjaman otomatis 1.[m
+[32m+[m[32m                            </p>[m
+[32m+[m[32m                        @else[m
+[32m+[m[32m                            <p class="mt-3 text-sm text-red-600 dark:text-red-400">[m
+[32m+[m[32m                                Eksemplar ini tidak dapat dipinjam.[m
+[32m+[m[32m                            </p>[m
+[32m+[m[32m                        @endif[m
+[32m+[m[32m                    </div>[m
+[32m+[m[32m                @elseif ($keyword !== '' && ! $bookId)[m
+[32m+[m[32m                    @if ($books->isNotEmpty())[m
+[32m+[m[32m                        <div class="mt-2 overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-700">[m
+[32m+[m[32m                            @foreach ($books as $book)[m
+[32m+[m[32m                                @php[m
+[32m+[m[32m                                    $stock = $book->available_items_count;[m
+[32m+[m[32m                                @endphp[m
+[32m+[m
+[32m+[m[32m                                <button[m
+[32m+[m[32m                                    type="button"[m
+[32m+[m[32m                                    wire:key="book-result-{{ $book->id }}"[m
+[32m+[m[32m                                    wire:click="selectBook({{ $book->id }})"[m
+[32m+[m[32m                                    @disabled($stock < 1)[m
+[32m+[m[32m                                    @style(['opacity:.6; cursor:not-allowed' => $stock < 1])[m
+[32m+[m[32m                                    class="flex w-full items-center justify-between gap-3 border-b border-zinc-100 px-3 py-3 text-left last:border-b-0 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"[m
+[32m+[m[32m                                >[m
+[32m+[m[32m                                    <span>[m
+[32m+[m[32m                                        <span class="block font-medium text-zinc-900 dark:text-white">[m
+[32m+[m[32m                                            {{ $book->title }}[m
+[32m+[m[32m                                        </span>[m
+[32m+[m[32m                                        <span class="mt-1 block text-xs text-zinc-500">[m
+[32m+[m[32m                                            {{ $book->author }}[m
+[32m+[m[32m                                        </span>[m
+[32m+[m[32m                                    </span>[m
+[32m+[m
+[32m+[m[32m                                    <flux:badge :color="$stock > 0 ? 'green' : 'red'">[m
+[32m+[m[32m                                        {{ $stock > 0 ? "Tersedia: {$stock}" : 'Stok habis' }}[m
+[32m+[m[32m                                    </flux:badge>[m
+[32m+[m[32m                                </button>[m
+[32m+[m[32m                            @endforeach[m
+[32m+[m[32m                        </div>[m
+[32m+[m[32m                    @else[m
+[32m+[m[32m                        <p class="mt-2 text-sm text-zinc-500">[m
+[32m+[m[32m                            Buku atau barcode tidak ditemukan.[m
+[32m+[m[32m                        </p>[m
+[32m+[m[32m                    @endif[m
+[32m+[m[32m                @endif[m
+[32m+[m
+[32m+[m[32m                @if ($selectedBook)[m
+[32m+[m[32m                    <div class="mt-3 rounded-lg bg-zinc-100 p-3 dark:bg-zinc-800">[m
+[32m+[m[32m                        <div class="flex items-start justify-between gap-3">[m
+[32m+[m[32m                            <div>[m
+[32m+[m[32m                                <p class="text-xs text-zinc-500">Buku yang dipilih</p>[m
+[32m+[m[32m                                <p class="mt-1 font-semibold text-zinc-900 dark:text-white">[m
+[32m+[m[32m                                    {{ $selectedBook->title }}[m
+[32m+[m[32m                                </p>[m
+[32m+[m[32m                                <p class="mt-1 text-sm text-zinc-500">[m
+[32m+[m[32m                                    {{ $selectedBook->author }}[m
+[32m+[m[32m                                </p>[m
+[32m+[m[32m                            </div>[m
+[32m+[m
+[32m+[m[32m                            <flux:badge color="green">[m
+[32m+[m[32m                                Tersedia: {{ $selectedBook->available_items_count }}[m
+[32m+[m[32m                            </flux:badge>[m
+[32m+[m[32m                        </div>[m
+[32m+[m[32m                    </div>[m
+[32m+[m[32m                @endif[m
+             </flux:field>[m
+ [m
+[31m-            {{-- Jumlah --}}[m
+             <flux:field>[m
+[31m-                <flux:label>[m
+[31m-                    {{ __('messages.quantity') }}[m
+[31m-                </flux:label>[m
+[32m+[m[32m                <flux:label>{{ __('messages.quantity') }}</flux:label>[m
+ [m
+                 <flux:input[m
+                     type="number"[m
+                     wire:model="quantity"[m
+                     min="1"[m
+[32m+[m[32m                    :max="$selectedBook?->available_items_count"[m
+[32m+[m[32m                    :disabled="$bookItemId !== null"[m
+                 />[m
+ [m
+                 <flux:error name="quantity" />[m
+[32m+[m
+[32m+[m[32m                @if ($bookItemId)[m
+[32m+[m[32m                    <flux:description>[m
+[32m+[m[32m                        Jumlah otomatis menjadi 1 karena menggunakan barcode eksemplar.[m
+[32m+[m[32m                    </flux:description>[m
+[32m+[m[32m                @endif[m
+             </flux:field>[m
+ [m
+             <flux:callout variant="info" icon="information-circle">[m
+[36m@@ -621,13 +713,14 @@[m [mpublic function returnBook(int $id): void[m
+                 adalah 14 hari sejak tanggal peminjaman.[m
+             </flux:callout>[m
+ [m
+[31m-            {{-- Tombol --}}[m
+             <div class="flex justify-end gap-2">[m
+[31m-                <flux:modal.close>[m
+[31m-                    <flux:button type="button" variant="ghost">[m
+[31m-                        Batal[m
+[31m-                    </flux:button>[m
+[31m-                </flux:modal.close>[m
+[32m+[m[32m                <flux:button[m
+[32m+[m[32m                    type="button"[m
+[32m+[m[32m                    variant="ghost"[m
+[32m+[m[32m                    wire:click="closeCreateModal"[m
+[32m+[m[32m                >[m
+[32m+[m[32m                    Batal[m
+[32m+[m[32m                </flux:button>[m
+ [m
+                 <flux:button[m
+                     type="submit"[m
+[36m@@ -638,7 +731,6 @@[m [mpublic function returnBook(int $id): void[m
+                     <span wire:loading.remove wire:target="createLoan">[m
+                         Simpan Peminjaman[m
+                     </span>[m
+[31m-[m
+                     <span wire:loading wire:target="createLoan">[m
+                         Menyimpan...[m
+                     </span>[m
+[36m@@ -648,7 +740,6 @@[m [mpublic function returnBook(int $id): void[m
+         </form>[m
+     </flux:modal>[m
+ [m
+[31m-    {{-- Toolbar --}}[m
+     <div class="flex items-center justify-between gap-3 flex-wrap">[m
+         <div class="flex items-center gap-3 flex-wrap">[m
+ [m
+[36m@@ -667,15 +758,7 @@[m [mpublic function returnBook(int $id): void[m
+                         {{ __('messages.all_statuses') }}[m
+                     </flux:select.option>[m
+ [m
+[31m-                    @foreach ([m
+[31m-                        [[m
+[31m-                            'pending',[m
+[31m-                            'approved',[m
+[31m-                            'rejected',[m
+[31m-                            'returned',[m
+[31m-                            'return_requested',[m
+[31m-                        ] as $value[m
+[31m-                    )[m
+[32m+[m[32m                    @foreach (['pending', 'approved', 'rejected', 'returned', 'return_requested'] as $value)[m
+                         <flux:select.option value="{{ $value }}">[m
+                             {{ __("messages.status_{$value}") }}[m
+                         </flux:select.option>[m
+[36m@@ -686,42 +769,19 @@[m [mpublic function returnBook(int $id): void[m
+         </div>[m
+     </div>[m
+ [m
+[31m-    {{-- Tabel Peminjaman --}}[m
+     <div class="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-700">[m
+         <flux:table>[m
+             <flux:table.columns>[m
+                 <flux:table.column style="padding-left:1.5rem;">[m
+                     {{ __('messages.number') }}[m
+                 </flux:table.column>[m
+[31m-[m
+[31m-                <flux:table.column>[m
+[31m-                    {{ __('messages.borrower') }}[m
+[31m-                </flux:table.column>[m
+[31m-[m
+[31m-                <flux:table.column>[m
+[31m-                    {{ __('messages.book_title') }}[m
+[31m-                </flux:table.column>[m
+[31m-[m
+[31m-                <flux:table.column>[m
+[31m-                    {{ __('messages.quantity') }}[m
+[31m-                </flux:table.column>[m
+[31m-[m
+[31m-                <flux:table.column>[m
+[31m-                    {{ __('messages.loan_date') }}[m
+[31m-                </flux:table.column>[m
+[31m-[m
+[31m-                <flux:table.column>[m
+[31m-                    {{ __('messages.due_date') }}[m
+[31m-                </flux:table.column>[m
+[31m-[m
+[31m-                <flux:table.column>[m
+[31m-                    {{ __('messages.status_label') }}[m
+[31m-                </flux:table.column>[m
+[31m-[m
+[31m-                <flux:table.column[m
+[31m-                    align="end"[m
+[31m-                    style="padding-right:1.5rem;"[m
+[31m-                >[m
+[32m+[m[32m                <flux:table.column>{{ __('messages.borrower') }}</flux:table.column>[m
+[32m+[m[32m                <flux:table.column>{{ __('messages.book_title') }}</flux:table.column>[m
+[32m+[m[32m                <flux:table.column>{{ __('messages.quantity') }}</flux:table.column>[m
+[32m+[m[32m                <flux:table.column>{{ __('messages.loan_date') }}</flux:table.column>[m
+[32m+[m[32m                <flux:table.column>{{ __('messages.due_date') }}</flux:table.column>[m
+[32m+[m[32m                <flux:table.column>{{ __('messages.status_label') }}</flux:table.column>[m
+[32m+[m[32m                <flux:table.column align="end" style="padding-right:1.5rem;">[m
+                     {{ __('messages.actions') }}[m
+                 </flux:table.column>[m
+             </flux:table.columns>[m
+[36m@@ -734,28 +794,17 @@[m [mpublic function returnBook(int $id): void[m
+                     @endphp[m
+ [m
+                     <flux:table.row :key="$loan->id">[m
+[31m-[m
+                         <flux:table.cell style="padding-left:1.5rem;">[m
+                             {{ $loans->firstItem() + $loop->index }}[m
+                         </flux:table.cell>[m
+ [m
+                         <flux:table.cell>[m
+[31m-                            <div class="font-medium">[m
+[31m-                                {{ $loan->user->name }}[m
+[31m-                            </div>[m
+[31m-[m
+[31m-                            <div class="text-xs text-zinc-500">[m
+[31m-                                {{ $loan->user->email }}[m
+[31m-                            </div>[m
+[31m-                        </flux:table.cell>[m
+[31m-[m
+[31m-                        <flux:table.cell>[m
+[31m-                            {{ $loan->book->title }}[m
+[32m+[m[32m                            <div class="font-medium">{{ $loan->user->name }}</div>[m
+[32m+[m[32m                            <div class="text-xs text-zinc-500">{{ $loan->user->email }}</div>[m
+                         </flux:table.cell>[m
+ [m
+[31m-                        <flux:table.cell>[m
+[31m-                            {{ $loan->quantity }}[m
+[31m-                        </flux:table.cell>[m
+[32m+[m[32m                        <flux:table.cell>{{ $loan->book->title }}</flux:table.cell>[m
+[32m+[m[32m                        <flux:table.cell>{{ $loan->quantity }}</flux:table.cell>[m
+ [m
+                         <flux:table.cell>[m
+                             {{ $loan->loan_date?->format('d/m/Y') ?? '-' }}[m
+[36m@@ -767,10 +816,7 @@[m [mpublic function returnBook(int $id): void[m
+ [m
+                         <flux:table.cell>[m
+                             <div class="flex flex-col items-start gap-1">[m
+[31m-                                <flux:badge[m
+[31m-                                    size="sm"[m
+[31m-                                    :color="$status[1]"[m
+[31m-                                >[m
+[32m+[m[32m                                <flux:badge size="sm" :color="$status[1]">[m
+                                     {{ $status[0] }}[m
+                                 </flux:badge>[m
+ [m
+[36m@@ -782,11 +828,7 @@[m [mpublic function returnBook(int $id): void[m
+                             </div>[m
+                         </flux:table.cell>[m
+ [m
+[31m-                        {{-- Aksi --}}[m
+[31m-                        <flux:table.cell[m
+[31m-                            align="end"[m
+[31m-                            style="padding-right:1.5rem;"[m
+[31m-                        >[m
+[32m+[m[32m                        <flux:table.cell align="end" style="padding-right:1.5rem;">[m
+                             <div class="flex flex-wrap items-center justify-end gap-2">[m
+ [m
+                                 @if ($loan->status === 'pending')[m
+[36m@@ -818,10 +860,7 @@[m [mpublic function returnBook(int $id): void[m
+                                         {{ __('messages.return_book') }}[m
+                                     </flux:button>[m
+ [m
+[31m-                                @elseif ([m
+[31m-                                    $loan->is_staff_input[m
+[31m-                                    && $loan->status === 'approved'[m
+[31m-                                )[m
+[32m+[m[32m                                @elseif ($loan->is_staff_input && $loan->status === 'approved')[m
+                                     <flux:button[m
+                                         size="sm"[m
+                                         variant="filled"[m
+[36m@@ -832,21 +871,16 @@[m [mpublic function returnBook(int $id): void[m
+                                     </flux:button>[m
+ [m
+                                 @else[m
+[31m-                                    <span class="text-sm text-zinc-500">[m
+[31m-                                        -[m
+[31m-                                    </span>[m
+[32m+[m[32m                                    <span class="text-sm text-zinc-500">-</span>[m
+                                 @endif[m
+ [m
+                             </div>[m
+                         </flux:table.cell>[m
+[31m-[m
+                     </flux:table.row>[m
+[32m+[m
+                 @empty[m
+                     <flux:table.row>[m
+[31m-                        <flux:table.cell[m
+[31m-                            colspan="8"[m
+[31m-                            style="text-align:center; padding:2rem;"[m
+[31m-                        >[m
+[32m+[m[32m                        <flux:table.cell colspan="8" style="text-align:center; padding:2rem;">[m
+                             {{ __('messages.no_loan_data') }}[m
+                         </flux:table.cell>[m
+                     </flux:table.row>[m
+[36m@@ -855,7 +889,6 @@[m [mpublic function returnBook(int $id): void[m
+         </flux:table>[m
+     </div>[m
+ [m
+[31m-    {{-- Pagination --}}[m
+     <div class="flex items-center justify-between gap-3 flex-wrap">[m
+         <flux:text size="sm">[m
+             @if ($loans->total() > 0)[m
+[36m@@ -869,9 +902,7 @@[m [mpublic function returnBook(int $id): void[m
+             @endif[m
+         </flux:text>[m
+ [m
+[31m-        <div>[m
+[31m-            {{ $loans->links() }}[m
+[31m-        </div>[m
+[32m+[m[32m        <div>{{ $loans->links() }}</div>[m
+     </div>[m
+ [m
+ </div>[m
