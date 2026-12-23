@@ -33,9 +33,8 @@ new class extends Component {
     public string $publication_year = '';
     public string $description = '';
 
-    // Data pengadaan
     public string $procurement_date = '';
-    public int $quantity = 1;
+    public int $quantity = 0;
     public string $supplier = '';
     public string $notes = '';
 
@@ -83,7 +82,6 @@ new class extends Component {
 
     public function with(): array
     {
-        // Normalisasi keyword pencarian
         $keyword = mb_strtolower(trim($this->search), 'UTF-8');
 
         $booksQuery = Book::query()
@@ -177,7 +175,7 @@ new class extends Component {
         ]);
 
         $this->procurement_date = now()->toDateString();
-        $this->quantity = 1;
+        $this->quantity = 0;
 
         $this->resetValidation();
 
@@ -195,15 +193,14 @@ new class extends Component {
             'publication_year' => 'required|integer|min:1000|max:' . date('Y'),
             'description' => 'nullable|string',
 
-            'procurement_date' => 'required|date',
-            'quantity' => 'required|integer|min:1',
+            'procurement_date' => 'nullable|date',
+            'quantity' => 'nullable|integer|min:0',
             'supplier' => 'nullable|string|max:255',
             'notes' => 'nullable|string',
         ], [], $this->attributeNames());
 
         try {
             DB::transaction(function () use ($validated) {
-                // Membuat data buku
                 $book = Book::create([
                     'category_id' => $validated['category_id'],
                     'title' => $validated['title'],
@@ -214,11 +211,18 @@ new class extends Component {
                     'is_catalogued' => true,
                 ]);
 
-                // Membuat kode batch berdasarkan tanggal pengadaan
-                $dateCode = date(
-                    'Ymd',
-                    strtotime($validated['procurement_date'])
-                );
+                // Quantity kosong dianggap 0.
+                $quantity = (int) ($validated['quantity'] ?? 0);
+
+                // Buku tanpa stok tidak membuat batch dan item.
+                if ($quantity === 0) {
+                    return;
+                }
+
+                $procurementDate = $validated['procurement_date']
+                    ?: now()->toDateString();
+
+                $dateCode = date('Ymd', strtotime($procurementDate));
 
                 $batchPrefix = 'BATCH-' . $dateCode . '-';
 
@@ -239,18 +243,16 @@ new class extends Component {
                     STR_PAD_LEFT
                 );
 
-                // Membuat batch pengadaan
                 $batch = BookBatch::create([
                     'book_id' => $book->id,
                     'batch_code' => $batchCode,
-                    'procurement_date' => $validated['procurement_date'],
-                    'quantity' => $validated['quantity'],
+                    'procurement_date' => $procurementDate,
+                    'quantity' => $quantity,
                     'supplier' => $validated['supplier'] ?? null,
                     'notes' => $validated['notes'] ?? null,
                 ]);
 
-                // Membuat eksemplar dan barcode otomatis
-                for ($i = 1; $i <= $validated['quantity']; $i++) {
+                for ($i = 1; $i <= $quantity; $i++) {
                     $barcode = 'BK'
                         . $dateCode
                         . str_pad($batchNumber, 3, '0', STR_PAD_LEFT)
@@ -279,7 +281,7 @@ new class extends Component {
             ]);
 
             $this->procurement_date = now()->toDateString();
-            $this->quantity = 1;
+            $this->quantity = 0;
 
             session()->flash(
                 'success',
@@ -536,7 +538,6 @@ new class extends Component {
                 </flux:text>
             </div>
 
-            {{-- Informasi Buku --}}
             <flux:heading size="sm">
                 Informasi Buku
             </flux:heading>
@@ -589,7 +590,6 @@ new class extends Component {
 
             <flux:separator />
 
-            {{-- Informasi Pengadaan --}}
             <flux:heading size="sm">
                 Informasi Pengadaan
             </flux:heading>
@@ -604,7 +604,7 @@ new class extends Component {
                 <flux:input
                     label="Jumlah Eksemplar"
                     type="number"
-                    min="1"
+                    min="0"
                     wire:model="quantity"
                 />
             </div>
@@ -766,7 +766,6 @@ new class extends Component {
                             <span>{{ $label }}</span>
 
                             <div class="flex flex-col items-center">
-                                {{-- Ascending --}}
                                 <button
                                     type="button"
                                     wire:click="sort('{{ $column }}', 'asc')"
@@ -777,13 +776,9 @@ new class extends Component {
                                             ? 'text-blue-600 dark:text-blue-400'
                                             : 'text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-300' }}"
                                 >
-                                    <flux:icon
-                                        name="chevron-up"
-                                        class="size-3.5"
-                                    />
+                                    <flux:icon name="chevron-up" class="size-3.5" />
                                 </button>
 
-                                {{-- Descending --}}
                                 <button
                                     type="button"
                                     wire:click="sort('{{ $column }}', 'desc')"
@@ -794,10 +789,7 @@ new class extends Component {
                                             ? 'text-blue-600 dark:text-blue-400'
                                             : 'text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-300' }}"
                                 >
-                                    <flux:icon
-                                        name="chevron-down"
-                                        class="size-3.5"
-                                    />
+                                    <flux:icon name="chevron-down" class="size-3.5" />
                                 </button>
                             </div>
                         </div>
@@ -847,7 +839,6 @@ new class extends Component {
 
                         <flux:table.cell align="end" style="padding-right:1.5rem;">
                             <div class="flex items-center justify-end gap-2">
-                                {{-- Kelola Inventaris --}}
                                 <flux:button
                                     size="sm"
                                     variant="ghost"
@@ -858,7 +849,6 @@ new class extends Component {
                                     Kelola Inventaris
                                 </flux:button>
 
-                                {{-- Edit Buku --}}
                                 <flux:button
                                     size="sm"
                                     variant="ghost"
@@ -867,7 +857,6 @@ new class extends Component {
                                     :tooltip="__('messages.books.edit_tooltip')"
                                 />
 
-                                {{-- Hapus Buku --}}
                                 <flux:button
                                     size="sm"
                                     variant="ghost"
