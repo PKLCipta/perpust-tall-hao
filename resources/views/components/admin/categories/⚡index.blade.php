@@ -8,12 +8,13 @@ use Illuminate\Support\Facades\Log;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-
-new class extends Component
-{
+new class extends Component {
     use WithPagination;
 
     public string $search = '';
+
+    public string $sortBy = 'created_at';
+    public string $sortDirection = 'default';
 
     public bool $showCreateModal = false;
     public bool $showEditModal = false;
@@ -29,6 +30,34 @@ new class extends Component
         $this->resetPage();
     }
 
+    // SORTING
+    public function sort(string $column, string $direction): void
+    {
+        $allowedColumns = [
+            'name',
+            'description',
+        ];
+
+        if (! in_array($column, $allowedColumns, true)) {
+            return;
+        }
+
+        if (! in_array($direction, ['asc', 'desc'], true)) {
+            return;
+        }
+
+        $this->sortBy = $column;
+        $this->sortDirection = $direction;
+
+        $this->resetPage();
+    }
+
+    public function sortDirectionFor(string $column, string $direction): bool
+    {
+        return $this->sortBy === $column
+            && $this->sortDirection === $direction;
+    }
+
     public function with(): array
     {
         return [
@@ -39,7 +68,14 @@ new class extends Component
                             ->orWhere('description', 'like', '%' . $this->search . '%');
                     });
                 })
-                ->latest()
+                ->when(
+                    $this->sortDirection !== 'default',
+                    fn ($query) => $query->orderBy(
+                        $this->sortBy,
+                        $this->sortDirection
+                    ),
+                    fn ($query) => $query->latest()
+                )
                 ->paginate(10),
         ];
     }
@@ -298,7 +334,10 @@ new class extends Component
 <div class="flex flex-col gap-6">
     {{-- Header --}}
     <div>
-        <flux:heading size="xl">{{ __('messages.categories.title') }}</flux:heading>
+        <flux:heading size="xl">
+            {{ __('messages.categories.title') }}
+        </flux:heading>
+
         <flux:text class="mt-1">
             {{ __('messages.categories.subtitle') }}
         </flux:text>
@@ -311,15 +350,29 @@ new class extends Component
         </flux:callout>
     @endif
 
-    {{-- Toolbar: search (kiri), tombol tambah (kanan) --}}
+    @if (session()->has('error'))
+        <flux:callout variant="danger" icon="exclamation-circle">
+            {{ session('error') }}
+        </flux:callout>
+    @endif
+
+    {{-- Toolbar --}}
     <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
         <div style="width:288px; max-width:100%;">
-            <flux:input wire:model.live.debounce.300ms="search"
-                :placeholder="__('messages.categories.search_placeholder')" icon="magnifying-glass" clearable />
+            <flux:input
+                wire:model.live.debounce.300ms="search"
+                :placeholder="__('messages.categories.search_placeholder')"
+                icon="magnifying-glass"
+                clearable
+            />
         </div>
 
         <div>
-            <flux:button variant="primary" icon="plus" wire:click="openCreate">
+            <flux:button
+                variant="primary"
+                icon="plus"
+                wire:click="openCreate"
+            >
                 {{ __('messages.categories.add_button') }}
             </flux:button>
         </div>
@@ -329,20 +382,34 @@ new class extends Component
     <flux:modal wire:model="showCreateModal" class="md:w-2xl">
         <form wire:submit="save" class="space-y-6">
             <div>
-                <flux:heading size="lg">{{ __('messages.categories.add_title') }}</flux:heading>
+                <flux:heading size="lg">
+                    {{ __('messages.categories.add_title') }}
+                </flux:heading>
+
                 <flux:text class="mt-1">
                     {{ __('messages.categories.add_subtitle') }}
                 </flux:text>
             </div>
 
-            <flux:input :label="__('messages.categories.name_label')" wire:model="name"
-                :placeholder="__('messages.categories.name_placeholder')" />
+            <flux:input
+                :label="__('messages.categories.name_label')"
+                wire:model="name"
+                :placeholder="__('messages.categories.name_placeholder')"
+            />
 
-            <flux:textarea :label="__('messages.categories.description_optional')" wire:model="description"
-                rows="3" :placeholder="__('messages.categories.description_placeholder')" />
+            <flux:textarea
+                :label="__('messages.categories.description_optional')"
+                wire:model="description"
+                rows="3"
+                :placeholder="__('messages.categories.description_placeholder')"
+            />
 
             <div class="flex justify-end gap-2">
-                <flux:button type="button" variant="ghost" wire:click="$set('showCreateModal', false)">
+                <flux:button
+                    type="button"
+                    variant="ghost"
+                    wire:click="$set('showCreateModal', false)"
+                >
                     {{ __('messages.common.cancel') }}
                 </flux:button>
 
@@ -357,20 +424,34 @@ new class extends Component
     <flux:modal wire:model="showEditModal" class="md:w-2xl">
         <form wire:submit="update" class="space-y-6">
             <div>
-                <flux:heading size="lg">{{ __('messages.categories.edit_title') }}</flux:heading>
+                <flux:heading size="lg">
+                    {{ __('messages.categories.edit_title') }}
+                </flux:heading>
+
                 <flux:text class="mt-1">
                     {{ __('messages.categories.edit_subtitle') }}
                 </flux:text>
             </div>
 
-            <flux:input :label="__('messages.categories.name_label')" wire:model="name"
-                :placeholder="__('messages.categories.name_placeholder')" />
+            <flux:input
+                :label="__('messages.categories.name_label')"
+                wire:model="name"
+                :placeholder="__('messages.categories.name_placeholder')"
+            />
 
-            <flux:textarea :label="__('messages.categories.description_optional')" wire:model="description"
-                rows="3" :placeholder="__('messages.categories.description_placeholder')" />
+            <flux:textarea
+                :label="__('messages.categories.description_optional')"
+                wire:model="description"
+                rows="3"
+                :placeholder="__('messages.categories.description_placeholder')"
+            />
 
             <div class="flex justify-end gap-2">
-                <flux:button type="button" variant="ghost" wire:click="$set('showEditModal', false)">
+                <flux:button
+                    type="button"
+                    variant="ghost"
+                    wire:click="$set('showEditModal', false)"
+                >
                     {{ __('messages.common.cancel') }}
                 </flux:button>
 
@@ -389,21 +470,30 @@ new class extends Component
                     <flux:icon.trash class="size-5 text-red-600 dark:text-red-400" />
                 </div>
 
-                <flux:heading size="lg">{{ __('messages.categories.delete_title') }}</flux:heading>
+                <flux:heading size="lg">
+                    {{ __('messages.categories.delete_title') }}
+                </flux:heading>
 
                 <flux:text class="mt-2">
                     {{ __('messages.categories.delete_confirm') }}
                 </flux:text>
 
                 @error('delete')
-                    <flux:callout variant="danger" icon="exclamation-circle" class="mt-4">
+                    <flux:callout
+                        variant="danger"
+                        icon="exclamation-circle"
+                        class="mt-4"
+                    >
                         {{ $message }}
                     </flux:callout>
                 @enderror
             </div>
 
             <div class="flex justify-end gap-2">
-                <flux:button variant="ghost" wire:click="$set('showDeleteModal', false)">
+                <flux:button
+                    variant="ghost"
+                    wire:click="$set('showDeleteModal', false)"
+                >
                     {{ __('messages.common.cancel') }}
                 </flux:button>
 
@@ -418,9 +508,57 @@ new class extends Component
     <div class="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-700">
         <flux:table>
             <flux:table.columns>
-                <flux:table.column style="padding-left:1.5rem;">{{ __('messages.common.number') }}</flux:table.column>
-                <flux:table.column>{{ __('messages.categories.col_name') }}</flux:table.column>
-                <flux:table.column>{{ __('messages.categories.col_description') }}</flux:table.column>
+                <flux:table.column style="padding-left:1.5rem;">
+                    {{ __('messages.common.number') }}
+                </flux:table.column>
+
+                @foreach ([
+                    'name' => __('messages.categories.col_name'),
+                    'description' => __('messages.categories.col_description'),
+                ] as $column => $label)
+                    <flux:table.column>
+                        <div class="flex items-center gap-2">
+                            <span>{{ $label }}</span>
+
+                            <div class="flex flex-col items-center">
+                                {{-- Ascending --}}
+                                <button
+                                    type="button"
+                                    wire:click="sort('{{ $column }}', 'asc')"
+                                    title="Urutkan {{ $label }} ascending"
+                                    aria-label="Urutkan {{ $label }} ascending"
+                                    class="flex size-4 items-center justify-center rounded
+                                        {{ $this->sortDirectionFor($column, 'asc')
+                                            ? 'text-blue-600 dark:text-blue-400'
+                                            : 'text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-300' }}"
+                                >
+                                    <flux:icon
+                                        name="chevron-up"
+                                        class="size-3.5"
+                                    />
+                                </button>
+
+                                {{-- Descending --}}
+                                <button
+                                    type="button"
+                                    wire:click="sort('{{ $column }}', 'desc')"
+                                    title="Urutkan {{ $label }} descending"
+                                    aria-label="Urutkan {{ $label }} descending"
+                                    class="flex size-4 items-center justify-center rounded
+                                        {{ $this->sortDirectionFor($column, 'desc')
+                                            ? 'text-blue-600 dark:text-blue-400'
+                                            : 'text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-300' }}"
+                                >
+                                    <flux:icon
+                                        name="chevron-down"
+                                        class="size-3.5"
+                                    />
+                                </button>
+                            </div>
+                        </div>
+                    </flux:table.column>
+                @endforeach
+
                 <flux:table.column align="end" style="padding-right:1.5rem;">
                     {{ __('messages.common.actions') }}
                 </flux:table.column>
@@ -443,19 +581,30 @@ new class extends Component
 
                         <flux:table.cell align="end" style="padding-right:1.5rem;">
                             <div class="flex items-center justify-end gap-2">
-                                <flux:button size="sm" variant="ghost" icon="pencil"
+                                <flux:button
+                                    size="sm"
+                                    variant="ghost"
+                                    icon="pencil"
                                     wire:click="edit({{ $category->id }})"
-                                    :tooltip="__('messages.categories.edit_tooltip')" />
+                                    :tooltip="__('messages.categories.edit_tooltip')"
+                                />
 
-                                <flux:button size="sm" variant="ghost" icon="trash"
+                                <flux:button
+                                    size="sm"
+                                    variant="ghost"
+                                    icon="trash"
                                     wire:click="confirmDelete({{ $category->id }})"
-                                    :tooltip="__('messages.categories.delete_tooltip')" />
+                                    :tooltip="__('messages.categories.delete_tooltip')"
+                                />
                             </div>
                         </flux:table.cell>
                     </flux:table.row>
                 @empty
                     <flux:table.row>
-                        <flux:table.cell colspan="4" style="text-align:center; padding:2rem;">
+                        <flux:table.cell
+                            colspan="4"
+                            style="text-align:center; padding:2rem;"
+                        >
                             {{ __('messages.categories.empty') }}
                         </flux:table.cell>
                     </flux:table.row>

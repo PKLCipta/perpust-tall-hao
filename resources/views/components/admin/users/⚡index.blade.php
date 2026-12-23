@@ -14,6 +14,9 @@ new class extends Component {
     public string $search = '';
     public string $roleFilter = '';
 
+    public string $sortBy = 'created_at';
+    public string $sortDirection = 'default';
+
     public bool $showCreateModal = false;
     public bool $showEditModal = false;
     public bool $showDeleteModal = false;
@@ -43,6 +46,37 @@ new class extends Component {
         $this->resetPage();
     }
 
+    // SORTING
+    public function sort(string $column, string $direction): void
+    {
+        $allowedColumns = [
+            'name',
+            'username',
+            'email',
+            'role',
+            'created_at',
+        ];
+
+        if (! in_array($column, $allowedColumns, true)) {
+            return;
+        }
+
+        if (! in_array($direction, ['asc', 'desc'], true)) {
+            return;
+        }
+
+        $this->sortBy = $column;
+        $this->sortDirection = $direction;
+
+        $this->resetPage();
+    }
+
+    public function sortDirectionFor(string $column, string $direction): bool
+    {
+        return $this->sortBy === $column
+            && $this->sortDirection === $direction;
+    }
+
     public function with(): array
     {
         return [
@@ -57,7 +91,14 @@ new class extends Component {
                 ->when($this->roleFilter, function ($query) {
                     $query->where('role', $this->roleFilter);
                 })
-                ->latest()
+                ->when(
+                    $this->sortDirection !== 'default',
+                    fn ($query) => $query->orderBy(
+                        $this->sortBy,
+                        $this->sortDirection
+                    ),
+                    fn ($query) => $query->latest()
+                )
                 ->paginate(10),
         ];
     }
@@ -342,22 +383,38 @@ new class extends Component {
     <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
             <div style="width:288px; max-width:100%;">
-                <flux:input wire:model.live.debounce.300ms="search"
-                    :placeholder="__('messages.users.search_placeholder')" icon="magnifying-glass" clearable />
+                <flux:input
+                    wire:model.live.debounce.300ms="search"
+                    :placeholder="__('messages.users.search_placeholder')"
+                    icon="magnifying-glass"
+                    clearable
+                />
             </div>
 
             <div style="width:176px; max-width:100%;">
                 <flux:select wire:model.live="roleFilter">
-                    <flux:select.option value="">{{ __('messages.roles.all') }}</flux:select.option>
-                    <flux:select.option value="admin">{{ __('messages.roles.admin') }}</flux:select.option>
-                    <flux:select.option value="petugas">{{ __('messages.roles.petugas') }}</flux:select.option>
-                    <flux:select.option value="peminjam">{{ __('messages.roles.peminjam') }}</flux:select.option>
+                    <flux:select.option value="">
+                        {{ __('messages.roles.all') }}
+                    </flux:select.option>
+                    <flux:select.option value="admin">
+                        {{ __('messages.roles.admin') }}
+                    </flux:select.option>
+                    <flux:select.option value="petugas">
+                        {{ __('messages.roles.petugas') }}
+                    </flux:select.option>
+                    <flux:select.option value="peminjam">
+                        {{ __('messages.roles.peminjam') }}
+                    </flux:select.option>
                 </flux:select>
             </div>
         </div>
 
         <div>
-            <flux:button variant="primary" icon="plus" wire:click="$set('showCreateModal', true)">
+            <flux:button
+                variant="primary"
+                icon="plus"
+                wire:click="$set('showCreateModal', true)"
+            >
                 {{ __('messages.users.add_button') }}
             </flux:button>
         </div>
@@ -367,34 +424,67 @@ new class extends Component {
     <flux:modal wire:model="showCreateModal" class="md:w-2xl">
         <form wire:submit="save" class="space-y-6">
             <div>
-                <flux:heading size="lg">{{ __('messages.users.add_title') }}</flux:heading>
+                <flux:heading size="lg">
+                    {{ __('messages.users.add_title') }}
+                </flux:heading>
+
                 <flux:text class="mt-1">
                     {{ __('messages.users.add_subtitle') }}
                 </flux:text>
             </div>
 
-            <flux:input :label="__('messages.users.full_name')" wire:model="name"
-                :placeholder="__('messages.users.full_name_placeholder')" />
+            <flux:input
+                :label="__('messages.users.full_name')"
+                wire:model="name"
+                :placeholder="__('messages.users.full_name_placeholder')"
+            />
 
-            <flux:input :label="__('Username')" wire:model="username"
-                placeholder="username" />
+            <flux:input
+                :label="__('Username')"
+                wire:model="username"
+                placeholder="username"
+            />
 
-            <flux:input :label="__('messages.users.email')" type="email" wire:model="email"
-                :placeholder="__('messages.users.email_placeholder')" />
+            <flux:input
+                :label="__('messages.users.email')"
+                type="email"
+                wire:model="email"
+                :placeholder="__('messages.users.email_placeholder')"
+            />
 
-            <flux:input :label="__('messages.users.password')" type="password" wire:model="password" />
+            <flux:input
+                :label="__('messages.users.password')"
+                type="password"
+                wire:model="password"
+            />
 
-            <flux:input :label="__('messages.users.password_confirmation')" type="password"
-                wire:model="password_confirmation" />
+            <flux:input
+                :label="__('messages.users.password_confirmation')"
+                type="password"
+                wire:model="password_confirmation"
+            />
 
-            <flux:select :label="__('messages.roles.label')" wire:model="role">
-                <flux:select.option value="admin">{{ __('messages.roles.admin') }}</flux:select.option>
-                <flux:select.option value="petugas">{{ __('messages.roles.petugas') }}</flux:select.option>
-                <flux:select.option value="peminjam">{{ __('messages.roles.peminjam') }}</flux:select.option>
+            <flux:select
+                :label="__('messages.roles.label')"
+                wire:model="role"
+            >
+                <flux:select.option value="admin">
+                    {{ __('messages.roles.admin') }}
+                </flux:select.option>
+                <flux:select.option value="petugas">
+                    {{ __('messages.roles.petugas') }}
+                </flux:select.option>
+                <flux:select.option value="peminjam">
+                    {{ __('messages.roles.peminjam') }}
+                </flux:select.option>
             </flux:select>
 
             <div class="flex justify-end gap-2">
-                <flux:button type="button" variant="ghost" wire:click="$set('showCreateModal', false)">
+                <flux:button
+                    type="button"
+                    variant="ghost"
+                    wire:click="$set('showCreateModal', false)"
+                >
                     {{ __('messages.common.cancel') }}
                 </flux:button>
 
@@ -409,31 +499,61 @@ new class extends Component {
     <flux:modal wire:model="showEditModal" class="md:w-2xl">
         <form wire:submit="update" class="space-y-6">
             <div>
-                <flux:heading size="lg">{{ __('messages.users.edit_title') }}</flux:heading>
+                <flux:heading size="lg">
+                    {{ __('messages.users.edit_title') }}
+                </flux:heading>
+
                 <flux:text class="mt-1">
                     {{ __('messages.users.edit_subtitle') }}
                 </flux:text>
             </div>
 
-            <flux:input :label="__('messages.users.full_name')" wire:model="editName"
-                :placeholder="__('messages.users.full_name_placeholder')" />
+            <flux:input
+                :label="__('messages.users.full_name')"
+                wire:model="editName"
+                :placeholder="__('messages.users.full_name_placeholder')"
+            />
 
-            <flux:input :label="__('Username')" wire:model="editUsername" />
+            <flux:input
+                :label="__('Username')"
+                wire:model="editUsername"
+            />
 
-            <flux:input :label="__('messages.users.email')" type="email" wire:model="editEmail"
-                :placeholder="__('messages.users.email_placeholder')" />
+            <flux:input
+                :label="__('messages.users.email')"
+                type="email"
+                wire:model="editEmail"
+                :placeholder="__('messages.users.email_placeholder')"
+            />
 
-            <flux:input :label="__('messages.users.new_password_optional')" type="password"
-                wire:model="editPassword" :placeholder="__('messages.users.new_password_placeholder')" />
+            <flux:input
+                :label="__('messages.users.new_password_optional')"
+                type="password"
+                wire:model="editPassword"
+                :placeholder="__('messages.users.new_password_placeholder')"
+            />
 
-            <flux:select :label="__('messages.roles.label')" wire:model="editRole">
-                <flux:select.option value="admin">{{ __('messages.roles.admin') }}</flux:select.option>
-                <flux:select.option value="petugas">{{ __('messages.roles.petugas') }}</flux:select.option>
-                <flux:select.option value="peminjam">{{ __('messages.roles.peminjam') }}</flux:select.option>
+            <flux:select
+                :label="__('messages.roles.label')"
+                wire:model="editRole"
+            >
+                <flux:select.option value="admin">
+                    {{ __('messages.roles.admin') }}
+                </flux:select.option>
+                <flux:select.option value="petugas">
+                    {{ __('messages.roles.petugas') }}
+                </flux:select.option>
+                <flux:select.option value="peminjam">
+                    {{ __('messages.roles.peminjam') }}
+                </flux:select.option>
             </flux:select>
 
             <div class="flex justify-end gap-2">
-                <flux:button type="button" variant="ghost" wire:click="$set('showEditModal', false)">
+                <flux:button
+                    type="button"
+                    variant="ghost"
+                    wire:click="$set('showEditModal', false)"
+                >
                     {{ __('messages.common.cancel') }}
                 </flux:button>
 
@@ -452,7 +572,9 @@ new class extends Component {
                     <flux:icon.trash class="size-5 text-red-600 dark:text-red-400" />
                 </div>
 
-                <flux:heading size="lg">{{ __('messages.users.delete_title') }}</flux:heading>
+                <flux:heading size="lg">
+                    {{ __('messages.users.delete_title') }}
+                </flux:heading>
 
                 <flux:text class="mt-2">
                     {{ __('messages.users.delete_confirm') }}
@@ -460,7 +582,10 @@ new class extends Component {
             </div>
 
             <div class="flex justify-end gap-2">
-                <flux:button variant="ghost" wire:click="$set('showDeleteModal', false)">
+                <flux:button
+                    variant="ghost"
+                    wire:click="$set('showDeleteModal', false)"
+                >
                     {{ __('messages.common.cancel') }}
                 </flux:button>
 
@@ -475,11 +600,52 @@ new class extends Component {
     <div class="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-700">
         <flux:table>
             <flux:table.columns>
-                <flux:table.column style="padding-left:1.5rem;">{{ __('messages.users.col_name') }}</flux:table.column>
-                <flux:table.column>{{ __('Username') }}</flux:table.column>
-                <flux:table.column>{{ __('messages.users.col_email') }}</flux:table.column>
-                <flux:table.column>{{ __('messages.users.col_role') }}</flux:table.column>
-                <flux:table.column>{{ __('messages.users.col_created') }}</flux:table.column>
+                @foreach ([
+                    'name' => __('messages.users.col_name'),
+                    'username' => __('Username'),
+                    'email' => __('messages.users.col_email'),
+                    'role' => __('messages.users.col_role'),
+                    'created_at' => __('messages.users.col_created'),
+                ] as $column => $label)
+                    <flux:table.column
+                        style="{{ $column === 'name' ? 'padding-left:1.5rem;' : '' }}"
+                    >
+                        <div class="flex items-center gap-2">
+                            <span>{{ $label }}</span>
+
+                            <div class="flex flex-col items-center">
+                                {{-- Ascending --}}
+                                <button
+                                    type="button"
+                                    wire:click="sort('{{ $column }}', 'asc')"
+                                    title="Urutkan {{ $label }} ascending"
+                                    aria-label="Urutkan {{ $label }} ascending"
+                                    class="flex size-4 items-center justify-center rounded
+                                        {{ $this->sortDirectionFor($column, 'asc')
+                                            ? 'text-blue-600 dark:text-blue-400'
+                                            : 'text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-300' }}"
+                                >
+                                    <flux:icon name="chevron-up" class="size-3.5" />
+                                </button>
+
+                                {{-- Descending --}}
+                                <button
+                                    type="button"
+                                    wire:click="sort('{{ $column }}', 'desc')"
+                                    title="Urutkan {{ $label }} descending"
+                                    aria-label="Urutkan {{ $label }} descending"
+                                    class="flex size-4 items-center justify-center rounded
+                                        {{ $this->sortDirectionFor($column, 'desc')
+                                            ? 'text-blue-600 dark:text-blue-400'
+                                            : 'text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-300' }}"
+                                >
+                                    <flux:icon name="chevron-down" class="size-3.5" />
+                                </button>
+                            </div>
+                        </div>
+                    </flux:table.column>
+                @endforeach
+
                 <flux:table.column align="end" style="padding-right:1.5rem;">
                     {{ __('messages.common.actions') }}
                 </flux:table.column>
@@ -488,7 +654,10 @@ new class extends Component {
             <flux:table.rows>
                 @forelse ($users as $user)
                     <flux:table.row :key="$user->id">
-                        <flux:table.cell class="font-medium" style="padding-left:1.5rem;">
+                        <flux:table.cell
+                            class="font-medium"
+                            style="padding-left:1.5rem;"
+                        >
                             {{ $user->name }}
                         </flux:table.cell>
 
@@ -501,11 +670,14 @@ new class extends Component {
                         </flux:table.cell>
 
                         <flux:table.cell>
-                            <flux:badge size="sm" :color="match ($user->role) {
-                                'admin' => 'blue',
-                                'petugas' => 'amber',
-                                default => 'green',
-                            }">
+                            <flux:badge
+                                size="sm"
+                                :color="match ($user->role) {
+                                    'admin' => 'blue',
+                                    'petugas' => 'amber',
+                                    default => 'green',
+                                }"
+                            >
                                 {{ __('messages.roles.' . $user->role) }}
                             </flux:badge>
                         </flux:table.cell>
@@ -514,21 +686,35 @@ new class extends Component {
                             {{ $user->created_at->format('d/m/Y') }}
                         </flux:table.cell>
 
-                        <flux:table.cell align="end" style="padding-right:1.5rem;">
+                        <flux:table.cell
+                            align="end"
+                            style="padding-right:1.5rem;"
+                        >
                             <div class="flex items-center justify-end gap-2">
-                                <flux:button size="sm" variant="ghost" icon="pencil"
+                                <flux:button
+                                    size="sm"
+                                    variant="ghost"
+                                    icon="pencil"
                                     wire:click="edit({{ $user->id }})"
-                                    :tooltip="__('messages.users.edit_tooltip')" />
+                                    :tooltip="__('messages.users.edit_tooltip')"
+                                />
 
-                                <flux:button size="sm" variant="ghost" icon="trash"
+                                <flux:button
+                                    size="sm"
+                                    variant="ghost"
+                                    icon="trash"
                                     wire:click="confirmDelete({{ $user->id }})"
-                                    :tooltip="__('messages.users.delete_tooltip')" />
+                                    :tooltip="__('messages.users.delete_tooltip')"
+                                />
                             </div>
                         </flux:table.cell>
                     </flux:table.row>
                 @empty
                     <flux:table.row>
-                        <flux:table.cell colspan="6" style="text-align:center; padding:2rem;">
+                        <flux:table.cell
+                            colspan="6"
+                            style="text-align:center; padding:2rem;"
+                        >
                             {{ __('messages.users.empty') }}
                         </flux:table.cell>
                     </flux:table.row>

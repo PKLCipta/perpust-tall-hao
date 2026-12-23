@@ -1,4 +1,3 @@
-
 <?php
 
 use App\Models\Book;
@@ -11,13 +10,17 @@ use Livewire\Attributes\Computed;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-new class extends Component
-{
+new class extends Component {
     use WithPagination;
 
     public string $startDate;
-
     public string $endDate;
+
+    public string $userSortBy = 'loan_count';
+    public string $userSortDirection = 'desc';
+
+    public string $bookSortBy = 'loan_count';
+    public string $bookSortDirection = 'desc';
 
     private const COUNTED_STATUSES = [
         'pending',
@@ -63,6 +66,71 @@ new class extends Component
         );
 
         $this->resetPage();
+        unset($this->userLoanStats, $this->popularBooks, $this->activeUsers, $this->totalLoans);
+    }
+
+    /**
+     * Mengatur sorting statistik pengguna.
+     */
+    public function sortUsers(string $column, string $direction): void
+    {
+        $allowedColumns = [
+            'name',
+            'email',
+            'loan_count',
+            'last_loan_date',
+        ];
+
+        if (
+            ! in_array($column, $allowedColumns, true) ||
+            ! in_array($direction, ['asc', 'desc'], true)
+        ) {
+            return;
+        }
+
+        $this->userSortBy = $column;
+        $this->userSortDirection = $direction;
+
+        $this->resetPage();
+        unset($this->userLoanStats);
+    }
+
+    /**
+     * Mengatur sorting buku populer.
+     */
+    public function sortBooks(string $column, string $direction): void
+    {
+        $allowedColumns = [
+            'title',
+            'author',
+            'loan_count',
+        ];
+
+        if (
+            ! in_array($column, $allowedColumns, true) ||
+            ! in_array($direction, ['asc', 'desc'], true)
+        ) {
+            return;
+        }
+
+        $this->bookSortBy = $column;
+        $this->bookSortDirection = $direction;
+
+        unset($this->popularBooks);
+    }
+
+    public function userSortDirectionFor(string $column): string
+    {
+        return $this->userSortBy === $column
+            ? $this->userSortDirection
+            : 'default';
+    }
+
+    public function bookSortDirectionFor(string $column): string
+    {
+        return $this->bookSortBy === $column
+            ? $this->bookSortDirection
+            : 'default';
     }
 
     #[Computed]
@@ -85,6 +153,9 @@ new class extends Component
         return $this->filteredLoans()->count();
     }
 
+    /**
+     * Statistik peminjaman pengguna.
+     */
     #[Computed]
     public function userLoanStats(): LengthAwarePaginator
     {
@@ -100,7 +171,7 @@ new class extends Component
             ->groupBy('user_id');
 
         return User::query()
-            ->where('role', 'peminjam')
+            ->where('users.role', 'peminjam')
             ->leftJoinSub($periodLoans, 'period_loans', function ($join) {
                 $join->on('users.id', '=', 'period_loans.user_id');
             })
@@ -110,10 +181,14 @@ new class extends Component
             ->select('users.*')
             ->selectRaw('COALESCE(period_loans.loan_count, 0) as loan_count')
             ->addSelect('last_loans.last_loan_date')
-            ->orderByDesc('loan_count')
+            ->orderBy($this->userSortBy, $this->userSortDirection)
+            ->orderBy('users.id', 'desc')
             ->paginate(10);
     }
 
+    /**
+     * Daftar buku paling sering dipinjam.
+     */
     #[Computed]
     public function popularBooks(): Collection
     {
@@ -127,23 +202,25 @@ new class extends Component
             ->select('books.*')
             ->selectRaw('COUNT(loans.id) as loan_count')
             ->groupBy('books.id')
-            ->orderByDesc('loan_count')
+            ->orderBy($this->bookSortBy, $this->bookSortDirection)
+            ->orderBy('books.id', 'desc')
             ->limit(10)
             ->get();
     }
 };
 ?>
 
-<div class="space-y-6">
+<div class="flex flex-col gap-6">
+
     {{-- Header --}}
     <div>
-        <h1 class="text-2xl font-semibold">
+        <flux:heading size="xl">
             {{ __('messages.analytics.title') }}
-        </h1>
+        </flux:heading>
 
-        <p class="text-sm text-gray-500">
+        <flux:text class="mt-1">
             {{ __('messages.analytics.description') }}
-        </p>
+        </flux:text>
     </div>
 
     {{-- Filter Periode --}}
@@ -205,141 +282,199 @@ new class extends Component
     </div>
 
     {{-- Statistik Peminjaman Pengguna --}}
-    <flux:card class="space-y-4">
+    <div class="flex flex-col gap-4">
         <div>
             <flux:heading size="lg">
                 {{ __('messages.analytics.user_history_title') }}
             </flux:heading>
 
-            <flux:text>
+            <flux:text class="mt-1">
                 {{ __('messages.analytics.user_history_description') }}
             </flux:text>
         </div>
 
         @php($users = $this->userLoanStats())
 
-        <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-                <thead>
-                    <tr class="border-b text-left">
-                        <th class="px-4 py-3">
-                            {{ __('messages.analytics.user_name') }}
-                        </th>
+        <div class="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-700">
+            <flux:table>
+                <flux:table.columns>
+                    <flux:table.column style="padding-left:1.5rem;">
+                        {{ __('messages.common.number') }}
+                    </flux:table.column>
 
-                        <th class="px-4 py-3">
-                            {{ __('messages.analytics.email') }}
-                        </th>
+                    @foreach ([
+                        'name' => __('messages.analytics.user_name'),
+                        'email' => __('messages.analytics.email'),
+                        'loan_count' => __('messages.analytics.loan_count'),
+                        'last_loan_date' => __('messages.analytics.last_loan'),
+                    ] as $column => $label)
+                        <flux:table.column :style="$loop->last ? 'padding-right:1.5rem;' : null">
+                            <div class="flex items-center gap-2">
+                                <span>{{ $label }}</span>
 
-                        <th class="px-4 py-3 text-center">
-                            {{ __('messages.analytics.loan_count') }}
-                        </th>
+                                <span class="inline-flex flex-col leading-none">
+                                    <button
+                                        type="button"
+                                        wire:click="sortUsers('{{ $column }}', 'asc')"
+                                        title="Ascending"
+                                        aria-label="Ascending"
+                                        class="{{ $this->userSortDirectionFor($column) === 'asc'
+                                            ? 'text-blue-600'
+                                            : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200' }}"
+                                    >
+                                        <flux:icon name="chevron-up" class="size-3" />
+                                    </button>
 
-                        <th class="px-4 py-3">
-                            {{ __('messages.analytics.last_loan') }}
-                        </th>
-                    </tr>
-                </thead>
+                                    <button
+                                        type="button"
+                                        wire:click="sortUsers('{{ $column }}', 'desc')"
+                                        title="Descending"
+                                        aria-label="Descending"
+                                        class="{{ $this->userSortDirectionFor($column) === 'desc'
+                                            ? 'text-blue-600'
+                                            : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200' }}"
+                                    >
+                                        <flux:icon name="chevron-down" class="size-3" />
+                                    </button>
+                                </span>
+                            </div>
+                        </flux:table.column>
+                    @endforeach
+                </flux:table.columns>
 
-                <tbody>
+                <flux:table.rows>
                     @forelse ($users as $user)
-                        <tr wire:key="user-stat-{{ $user->id }}" class="border-b">
-                            <td class="px-4 py-3 font-medium">
-                                {{ $user->name }}
-                            </td>
+                        <flux:table.row :key="'user-stat-' . $user->id">
+                            <flux:table.cell style="padding-left:1.5rem;">
+                                {{ $users->firstItem() + $loop->index }}
+                            </flux:table.cell>
 
-                            <td class="px-4 py-3">
+                            <flux:table.cell>
+                                <div class="font-medium">
+                                    {{ $user->name }}
+                                </div>
+                            </flux:table.cell>
+
+                            <flux:table.cell>
                                 {{ $user->email }}
-                            </td>
+                            </flux:table.cell>
 
-                            <td class="px-4 py-3 text-center">
+                            <flux:table.cell>
                                 {{ number_format($user->loan_count) }}
-                            </td>
+                            </flux:table.cell>
 
-                            <td class="px-4 py-3">
+                            <flux:table.cell style="padding-right:1.5rem;">
                                 {{ $user->last_loan_date
                                     ? \Illuminate\Support\Carbon::parse($user->last_loan_date)->format('d/m/Y')
                                     : '-' }}
-                            </td>
-                        </tr>
+                            </flux:table.cell>
+                        </flux:table.row>
                     @empty
-                        <tr>
-                            <td colspan="4" class="px-4 py-6 text-center text-gray-500">
+                        <flux:table.row>
+                            <flux:table.cell colspan="5" class="text-center">
                                 {{ __('messages.analytics.no_user_data') }}
-                            </td>
-                        </tr>
+                            </flux:table.cell>
+                        </flux:table.row>
                     @endforelse
-                </tbody>
-            </table>
+                </flux:table.rows>
+            </flux:table>
         </div>
 
         {{-- Pagination Pengguna --}}
-        <div>
+        <div class="flex justify-end">
             {{ $users->links() }}
         </div>
-    </flux:card>
+    </div>
 
     {{-- Buku Paling Sering Dipinjam --}}
-    <flux:card class="space-y-4">
+    <div class="flex flex-col gap-4">
         <div>
             <flux:heading size="lg">
                 {{ __('messages.analytics.popular_books_title') }}
             </flux:heading>
 
-            <flux:text>
+            <flux:text class="mt-1">
                 {{ __('messages.analytics.popular_books_description') }}
             </flux:text>
         </div>
 
-        <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-                <thead>
-                    <tr class="border-b text-left">
-                        <th class="px-4 py-3">
-                            {{ __('messages.analytics.rank') }}
-                        </th>
+        <div class="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-700">
+            <flux:table>
+                <flux:table.columns>
+                    <flux:table.column style="padding-left:1.5rem;">
+                        {{ __('messages.analytics.rank') }}
+                    </flux:table.column>
 
-                        <th class="px-4 py-3">
-                            {{ __('messages.analytics.book_title') }}
-                        </th>
+                    @foreach ([
+                        'title' => __('messages.analytics.book_title'),
+                        'author' => __('messages.analytics.author'),
+                        'loan_count' => __('messages.analytics.loan_count'),
+                    ] as $column => $label)
+                        <flux:table.column :style="$loop->last ? 'padding-right:1.5rem;' : null">
+                            <div class="flex items-center gap-2">
+                                <span>{{ $label }}</span>
 
-                        <th class="px-4 py-3">
-                            {{ __('messages.analytics.author') }}
-                        </th>
+                                <span class="inline-flex flex-col leading-none">
+                                    <button
+                                        type="button"
+                                        wire:click="sortBooks('{{ $column }}', 'asc')"
+                                        title="Ascending"
+                                        aria-label="Ascending"
+                                        class="{{ $this->bookSortDirectionFor($column) === 'asc'
+                                            ? 'text-blue-600'
+                                            : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200' }}"
+                                    >
+                                        <flux:icon name="chevron-up" class="size-3" />
+                                    </button>
 
-                        <th class="px-4 py-3 text-center">
-                            {{ __('messages.analytics.loan_count') }}
-                        </th>
-                    </tr>
-                </thead>
+                                    <button
+                                        type="button"
+                                        wire:click="sortBooks('{{ $column }}', 'desc')"
+                                        title="Descending"
+                                        aria-label="Descending"
+                                        class="{{ $this->bookSortDirectionFor($column) === 'desc'
+                                            ? 'text-blue-600'
+                                            : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200' }}"
+                                    >
+                                        <flux:icon name="chevron-down" class="size-3" />
+                                    </button>
+                                </span>
+                            </div>
+                        </flux:table.column>
+                    @endforeach
+                </flux:table.columns>
 
-                <tbody>
+                <flux:table.rows>
                     @forelse ($this->popularBooks() as $index => $book)
-                        <tr wire:key="popular-book-{{ $book->id }}" class="border-b">
-                            <td class="px-4 py-3">
+                        <flux:table.row :key="'popular-book-' . $book->id">
+                            <flux:table.cell style="padding-left:1.5rem;">
                                 {{ $index + 1 }}
-                            </td>
+                            </flux:table.cell>
 
-                            <td class="px-4 py-3 font-medium">
-                                {{ $book->title }}
-                            </td>
+                            <flux:table.cell>
+                                <div class="font-medium">
+                                    {{ $book->title }}
+                                </div>
+                            </flux:table.cell>
 
-                            <td class="px-4 py-3">
+                            <flux:table.cell>
                                 {{ $book->author }}
-                            </td>
+                            </flux:table.cell>
 
-                            <td class="px-4 py-3 text-center">
+                            <flux:table.cell style="padding-right:1.5rem;">
                                 {{ number_format($book->loan_count) }}
-                            </td>
-                        </tr>
+                            </flux:table.cell>
+                        </flux:table.row>
                     @empty
-                        <tr>
-                            <td colspan="4" class="px-4 py-6 text-center text-gray-500">
+                        <flux:table.row>
+                            <flux:table.cell colspan="4" class="text-center">
                                 {{ __('messages.analytics.no_book_data') }}
-                            </td>
-                        </tr>
+                            </flux:table.cell>
+                        </flux:table.row>
                     @endforelse
-                </tbody>
-            </table>
+                </flux:table.rows>
+            </flux:table>
         </div>
-    </flux:card>
+    </div>
+
 </div>

@@ -2,6 +2,8 @@
 <?php
 
 use App\Models\Book;
+use App\Models\BookBatch;
+use App\Models\BookItem;
 use App\Models\Category;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -9,12 +11,14 @@ use Illuminate\Support\Facades\Log;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-new class extends Component
-{
+new class extends Component {
     use WithPagination;
 
     public string $search = '';
     public string $categoryFilter = '';
+
+    public string $sortBy = 'created_at';
+    public string $sortDirection = 'default';
 
     public bool $showCreateModal = false;
     public bool $showEditModal = false;
@@ -29,6 +33,12 @@ new class extends Component
     public string $publication_year = '';
     public string $description = '';
 
+    // Data pengadaan
+    public string $procurement_date = '';
+    public int $quantity = 1;
+    public string $supplier = '';
+    public string $notes = '';
+
     public function updatedSearch(): void
     {
         $this->resetPage();
@@ -39,29 +49,98 @@ new class extends Component
         $this->resetPage();
     }
 
+    // SORTING
+    public function sort(string $column, string $direction): void
+    {
+        $allowedColumns = [
+            'title',
+            'category',
+            'author',
+            'publisher',
+            'publication_year',
+            'available_stock',
+        ];
+
+        if (! in_array($column, $allowedColumns, true)) {
+            return;
+        }
+
+        if (! in_array($direction, ['asc', 'desc'], true)) {
+            return;
+        }
+
+        $this->sortBy = $column;
+        $this->sortDirection = $direction;
+
+        $this->resetPage();
+    }
+
+    public function sortDirectionFor(string $column, string $direction): bool
+    {
+        return $this->sortBy === $column
+            && $this->sortDirection === $direction;
+    }
+
     public function with(): array
     {
-        return [
-            'books' => Book::query()
-                ->where('is_catalogued', true)
-                ->with('category')
-                ->withCount([
-                    'items as available_stock' => fn ($query) => $query
-                        ->where('status', 'available'),
-                ])
-                ->when($this->search, function ($query) {
-                    $query->where(function ($q) {
-                        $q->where('title', 'like', '%' . $this->search . '%')
-                            ->orWhere('author', 'like', '%' . $this->search . '%')
-                            ->orWhere('publisher', 'like', '%' . $this->search . '%');
-                    });
-                })
-                ->when($this->categoryFilter, function ($query) {
-                    $query->where('category_id', $this->categoryFilter);
-                })
-                ->latest()
-                ->paginate(10),
+        // Normalisasi keyword pencarian
+        $keyword = mb_strtolower(trim($this->search), 'UTF-8');
 
+        $booksQuery = Book::query()
+            ->where('is_catalogued', true)
+            ->with('category')
+            ->withCount([
+                'items as available_stock' => fn ($query) => $query
+                    ->where('status', BookItem::STATUS_AVAILABLE),
+            ])
+            ->when($keyword !== '', function ($query) use ($keyword) {
+                $searchKeyword = '%' . $keyword . '%';
+
+                $query->where(function ($q) use ($searchKeyword) {
+                    $q->whereRaw('LOWER(title) LIKE ?', [$searchKeyword])
+                        ->orWhereRaw('LOWER(author) LIKE ?', [$searchKeyword])
+                        ->orWhereRaw('LOWER(publisher) LIKE ?', [$searchKeyword]);
+                });
+            })
+            ->when($this->categoryFilter !== '', function ($query) {
+                $query->where('category_id', $this->categoryFilter);
+            });
+
+        if ($this->sortDirection !== 'default') {
+            $direction = $this->sortDirection;
+
+            match ($this->sortBy) {
+                'title' => $booksQuery->orderBy('title', $direction),
+
+                'category' => $booksQuery->orderBy(
+                    Category::query()
+                        ->select('name')
+                        ->whereColumn('categories.id', 'books.category_id'),
+                    $direction
+                ),
+
+                'author' => $booksQuery->orderBy('author', $direction),
+
+                'publisher' => $booksQuery->orderBy('publisher', $direction),
+
+                'publication_year' => $booksQuery->orderBy(
+                    'publication_year',
+                    $direction
+                ),
+
+                'available_stock' => $booksQuery->orderBy(
+                    'available_stock',
+                    $direction
+                ),
+
+                default => $booksQuery->latest(),
+            };
+        } else {
+            $booksQuery->latest();
+        }
+
+        return [
+            'books' => $booksQuery->paginate(10),
             'categories' => Category::orderBy('name')->get(),
         ];
     }
@@ -75,9 +154,14 @@ new class extends Component
             'publisher' => __('messages.books.publisher'),
             'publication_year' => __('messages.books.year'),
             'description' => __('messages.books.description_optional'),
+            'procurement_date' => __('messages.inventory.procurement_date'),
+            'quantity' => __('messages.inventory.quantity'),
+            'supplier' => __('messages.inventory.supplier'),
+            'notes' => __('messages.inventory.notes'),
         ];
     }
 
+    // OPEN CREATE MODAL
     public function openCreate(): void
     {
         $this->reset([
@@ -88,13 +172,19 @@ new class extends Component
             'publication_year',
             'description',
             'selectedBookId',
+            'supplier',
+            'notes',
         ]);
+
+        $this->procurement_date = now()->toDateString();
+        $this->quantity = 1;
 
         $this->resetValidation();
 
         $this->showCreateModal = true;
     }
 
+    // CREATE BOOK AND INVENTORY
     public function save(): void
     {
         $validated = $this->validate([
@@ -104,14 +194,76 @@ new class extends Component
             'publisher' => 'required|string|max:150',
             'publication_year' => 'required|integer|min:1000|max:' . date('Y'),
             'description' => 'nullable|string',
+
+            'procurement_date' => 'required|date',
+            'quantity' => 'required|integer|min:1',
+            'supplier' => 'nullable|string|max:255',
+            'notes' => 'nullable|string',
         ], [], $this->attributeNames());
 
         try {
             DB::transaction(function () use ($validated) {
-                Book::create([
-                    ...$validated,
+                // Membuat data buku
+                $book = Book::create([
+                    'category_id' => $validated['category_id'],
+                    'title' => $validated['title'],
+                    'author' => $validated['author'],
+                    'publisher' => $validated['publisher'],
+                    'publication_year' => $validated['publication_year'],
+                    'description' => $validated['description'] ?? null,
                     'is_catalogued' => true,
                 ]);
+
+                // Membuat kode batch berdasarkan tanggal pengadaan
+                $dateCode = date(
+                    'Ymd',
+                    strtotime($validated['procurement_date'])
+                );
+
+                $batchPrefix = 'BATCH-' . $dateCode . '-';
+
+                $lastBatch = BookBatch::query()
+                    ->where('batch_code', 'like', $batchPrefix . '%')
+                    ->lockForUpdate()
+                    ->orderByDesc('batch_code')
+                    ->first();
+
+                $batchNumber = $lastBatch
+                    ? ((int) substr($lastBatch->batch_code, -3)) + 1
+                    : 1;
+
+                $batchCode = $batchPrefix . str_pad(
+                    $batchNumber,
+                    3,
+                    '0',
+                    STR_PAD_LEFT
+                );
+
+                // Membuat batch pengadaan
+                $batch = BookBatch::create([
+                    'book_id' => $book->id,
+                    'batch_code' => $batchCode,
+                    'procurement_date' => $validated['procurement_date'],
+                    'quantity' => $validated['quantity'],
+                    'supplier' => $validated['supplier'] ?? null,
+                    'notes' => $validated['notes'] ?? null,
+                ]);
+
+                // Membuat eksemplar dan barcode otomatis
+                for ($i = 1; $i <= $validated['quantity']; $i++) {
+                    $barcode = 'BK'
+                        . $dateCode
+                        . str_pad($batchNumber, 3, '0', STR_PAD_LEFT)
+                        . str_pad($i, 4, '0', STR_PAD_LEFT);
+
+                    BookItem::create([
+                        'book_id' => $book->id,
+                        'book_batch_id' => $batch->id,
+                        'barcode' => $barcode,
+                        'condition' => BookItem::CONDITION_GOOD,
+                        'status' => BookItem::STATUS_AVAILABLE,
+                    ]);
+                }
             });
 
             $this->reset([
@@ -121,8 +273,13 @@ new class extends Component
                 'publisher',
                 'publication_year',
                 'description',
+                'supplier',
+                'notes',
                 'showCreateModal',
             ]);
+
+            $this->procurement_date = now()->toDateString();
+            $this->quantity = 1;
 
             session()->flash(
                 'success',
@@ -130,7 +287,7 @@ new class extends Component
             );
 
         } catch (QueryException $e) {
-            Log::error('Database error while creating book.', [
+            Log::error('Database error while creating book and inventory.', [
                 'message' => $e->getMessage(),
                 'user_id' => auth()->id(),
             ]);
@@ -138,7 +295,7 @@ new class extends Component
             session()->flash('error', __('messages.books.operation_failed'));
 
         } catch (\Throwable $e) {
-            Log::error('Unexpected error while creating book.', [
+            Log::error('Unexpected error while creating book and inventory.', [
                 'message' => $e->getMessage(),
                 'user_id' => auth()->id(),
             ]);
@@ -147,6 +304,7 @@ new class extends Component
         }
     }
 
+    // EDIT BOOK
     public function edit(int $id): void
     {
         try {
@@ -177,6 +335,7 @@ new class extends Component
         }
     }
 
+    // UPDATE BOOK
     public function update(): void
     {
         $validated = $this->validate([
@@ -234,6 +393,7 @@ new class extends Component
         }
     }
 
+    // CONFIRM DELETE
     public function confirmDelete(int $id): void
     {
         $this->selectedBookId = $id;
@@ -243,6 +403,7 @@ new class extends Component
         $this->showDeleteModal = true;
     }
 
+    // DELETE BOOK
     public function delete(): void
     {
         if (! $this->selectedBookId) {
@@ -302,7 +463,10 @@ new class extends Component
 <div class="flex flex-col gap-6">
     {{-- Header --}}
     <div>
-        <flux:heading size="xl">{{ __('messages.books.title') }}</flux:heading>
+        <flux:heading size="xl">
+            {{ __('messages.books.title') }}
+        </flux:heading>
+
         <flux:text class="mt-1">
             {{ __('messages.books.subtitle') }}
         </flux:text>
@@ -349,7 +513,11 @@ new class extends Component
         </div>
 
         <div>
-            <flux:button variant="primary" icon="plus" wire:click="openCreate">
+            <flux:button
+                variant="primary"
+                icon="plus"
+                wire:click="openCreate"
+            >
                 {{ __('messages.books.add_button') }}
             </flux:button>
         </div>
@@ -362,10 +530,16 @@ new class extends Component
                 <flux:heading size="lg">
                     {{ __('messages.books.add_title') }}
                 </flux:heading>
+
                 <flux:text class="mt-1">
                     {{ __('messages.books.add_subtitle') }}
                 </flux:text>
             </div>
+
+            {{-- Informasi Buku --}}
+            <flux:heading size="sm">
+                Informasi Buku
+            </flux:heading>
 
             <flux:input
                 :label="__('messages.books.book_title')"
@@ -413,6 +587,41 @@ new class extends Component
                 :placeholder="__('messages.books.description_placeholder')"
             />
 
+            <flux:separator />
+
+            {{-- Informasi Pengadaan --}}
+            <flux:heading size="sm">
+                Informasi Pengadaan
+            </flux:heading>
+
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px;">
+                <flux:input
+                    label="Tanggal Pengadaan"
+                    type="date"
+                    wire:model="procurement_date"
+                />
+
+                <flux:input
+                    label="Jumlah Eksemplar"
+                    type="number"
+                    min="1"
+                    wire:model="quantity"
+                />
+            </div>
+
+            <flux:input
+                label="Supplier"
+                wire:model="supplier"
+                placeholder="Nama supplier (opsional)"
+            />
+
+            <flux:textarea
+                label="Catatan Pengadaan"
+                wire:model="notes"
+                rows="3"
+                placeholder="Catatan tambahan (opsional)"
+            />
+
             <div class="flex justify-end gap-2">
                 <flux:button
                     type="button"
@@ -436,6 +645,7 @@ new class extends Component
                 <flux:heading size="lg">
                     {{ __('messages.books.edit_title') }}
                 </flux:heading>
+
                 <flux:text class="mt-1">
                     {{ __('messages.books.edit_subtitle') }}
                 </flux:text>
@@ -543,29 +753,56 @@ new class extends Component
                     {{ __('messages.common.number') }}
                 </flux:table.column>
 
-                <flux:table.column>
-                    {{ __('messages.books.col_title') }}
-                </flux:table.column>
+                @foreach ([
+                    'title' => __('messages.books.col_title'),
+                    'category' => __('messages.books.col_category'),
+                    'author' => __('messages.books.col_author'),
+                    'publisher' => __('messages.books.col_publisher'),
+                    'publication_year' => __('messages.books.col_year'),
+                    'available_stock' => __('messages.books.col_stock'),
+                ] as $column => $label)
+                    <flux:table.column>
+                        <div class="flex items-center gap-2">
+                            <span>{{ $label }}</span>
 
-                <flux:table.column>
-                    {{ __('messages.books.col_category') }}
-                </flux:table.column>
+                            <div class="flex flex-col items-center">
+                                {{-- Ascending --}}
+                                <button
+                                    type="button"
+                                    wire:click="sort('{{ $column }}', 'asc')"
+                                    title="Urutkan {{ $label }} ascending"
+                                    aria-label="Urutkan {{ $label }} ascending"
+                                    class="flex size-4 items-center justify-center rounded
+                                        {{ $this->sortDirectionFor($column, 'asc')
+                                            ? 'text-blue-600 dark:text-blue-400'
+                                            : 'text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-300' }}"
+                                >
+                                    <flux:icon
+                                        name="chevron-up"
+                                        class="size-3.5"
+                                    />
+                                </button>
 
-                <flux:table.column>
-                    {{ __('messages.books.col_author') }}
-                </flux:table.column>
-
-                <flux:table.column>
-                    {{ __('messages.books.col_publisher') }}
-                </flux:table.column>
-
-                <flux:table.column>
-                    {{ __('messages.books.col_year') }}
-                </flux:table.column>
-
-                <flux:table.column>
-                    {{ __('messages.books.col_stock') }}
-                </flux:table.column>
+                                {{-- Descending --}}
+                                <button
+                                    type="button"
+                                    wire:click="sort('{{ $column }}', 'desc')"
+                                    title="Urutkan {{ $label }} descending"
+                                    aria-label="Urutkan {{ $label }} descending"
+                                    class="flex size-4 items-center justify-center rounded
+                                        {{ $this->sortDirectionFor($column, 'desc')
+                                            ? 'text-blue-600 dark:text-blue-400'
+                                            : 'text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-300' }}"
+                                >
+                                    <flux:icon
+                                        name="chevron-down"
+                                        class="size-3.5"
+                                    />
+                                </button>
+                            </div>
+                        </div>
+                    </flux:table.column>
+                @endforeach
 
                 <flux:table.column align="end" style="padding-right:1.5rem;">
                     {{ __('messages.common.actions') }}
@@ -643,7 +880,10 @@ new class extends Component
                     </flux:table.row>
                 @empty
                     <flux:table.row>
-                        <flux:table.cell colspan="8" style="text-align:center; padding:2rem;">
+                        <flux:table.cell
+                            colspan="8"
+                            style="text-align:center; padding:2rem;"
+                        >
                             {{ __('messages.books.empty') }}
                         </flux:table.cell>
                     </flux:table.row>
